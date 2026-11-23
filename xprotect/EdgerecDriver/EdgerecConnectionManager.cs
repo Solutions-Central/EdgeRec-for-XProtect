@@ -86,33 +86,14 @@ namespace EdgerecDriver
                 Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read the camera's image settings: {0}", ex.Message);
             }
 
+            // Image settings are written to the camera only when XProtect reports a change (OnSettingsChanged).
+            // Nothing is pushed on connect: right after a recording server restart the settings manager can answer
+            // with field defaults instead of the stored values, which once rotated the camera to 0°.
             if (!_watchingSettings)
             {
                 Container.SettingsManager.OnSettingsChanged += OnSettingsChanged;
                 _watchingSettings = true;
             }
-
-            ApplyStoredImageSettings();
-        }
-
-        /// <summary>After (re)connecting, makes the camera match the image settings XProtect holds.</summary>
-        private void ApplyStoredImageSettings()
-        {
-            var desired = new List<KeyValuePair<string, string>>();
-            foreach (ImageSetting s in ImageSettings.All)
-            {
-                try
-                {
-                    DeviceSetting stored = Container.SettingsManager.GetSetting(new DeviceSetting(s.Key, Ids.Camera.ToString(), string.Empty));
-                    if (!string.IsNullOrEmpty(stored?.Value)) desired.Add(new KeyValuePair<string, string>(s.Key, stored.Value));
-                }
-                catch (Exception)
-                {
-                    // not stored yet (hardware being added): nothing to apply
-                }
-            }
-
-            ApplyImageSettings(desired, "on connect");
         }
 
         private void OnSettingsChanged(object sender, SettingsChangedEventArgs e)
@@ -123,7 +104,10 @@ namespace EdgerecDriver
                 .Where(s => string.Equals(s.DeviceId, camera, StringComparison.OrdinalIgnoreCase) && ImageSettings.Find(s.Key) != null)
                 .Select(s => new KeyValuePair<string, string>(s.Key, s.Value))
                 .ToList();
-            if (desired.Count > 0) ApplyImageSettings(desired, "changed in XProtect");
+            if (desired.Count == 0) return;
+            Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "XProtect sent {0} image setting(s): {1} (not an error)",
+                desired.Count, string.Join(", ", desired.Select(d => d.Key + "=" + d.Value)));
+            ApplyImageSettings(desired, "changed in XProtect");
         }
 
         private void ApplyImageSettings(ICollection<KeyValuePair<string, string>> desired, string why)
