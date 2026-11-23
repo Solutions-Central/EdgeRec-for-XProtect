@@ -173,7 +173,17 @@ int main(void) {
     g_unix_signal_add(SIGINT, on_signal, NULL);
 
     tracks_init();
-    VideoConfig vcfg = {.width = 0, .height = 0, .fps = 30.0, .gop = 30}; /* full native resolution */
+    /* Full native resolution, H.265, 15 fps, Zipstream high, dynamic GOP up to 10 s. */
+    VideoConfig vcfg = {
+        .width        = 0,
+        .height       = 0,
+        .fps          = 15.0,
+        .h265         = TRUE,
+        .gop          = 30,
+        .zip_strength = 30,
+        .dynamic_gop  = TRUE,
+        .max_gop      = 150,
+    };
     if (!video_start(&vcfg, loop)) {
         tracks_free();
         return EXIT_FAILURE;

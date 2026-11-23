@@ -8,7 +8,11 @@ typedef struct {
     guint width;  /* 0 = the camera's full resolution in its native aspect ratio */
     guint height;
     gdouble fps;
-    guint gop; /* frames between keyframes */
+    gboolean h265;
+    guint gop;          /* frames between keyframes (base length when the GOP is dynamic) */
+    guint zip_strength; /* Zipstream: 0 off, 10 low, 20 medium, 30 high, 40 higher, 50 extreme */
+    gboolean dynamic_gop;
+    guint max_gop; /* upper limit for a dynamic GOP, in frames */
 } VideoConfig;
 
 typedef struct {

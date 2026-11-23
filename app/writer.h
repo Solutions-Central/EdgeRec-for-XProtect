@@ -19,7 +19,7 @@ typedef struct {
 /* rotate_us: a new segment starts at the first keyframe at least this long after the segment start. */
 TrackWriter* writer_new(guint track, guint32 codec, gint64 rotate_us);
 void writer_free(TrackWriter* w);
-void writer_set_format(TrackWriter* w, guint width, guint height, gdouble fps);
+void writer_set_format(TrackWriter* w, guint32 codec, guint width, guint height, gdouble fps);
 /* Storage off closes and commits the current segment. */
 void writer_set_storage(TrackWriter* w, gboolean on);
 void writer_append(TrackWriter* w, gint64 ts_us, guint32 flags, const guint8* data, guint32 size);

@@ -119,13 +119,17 @@ namespace Edgerec.Client
     /// <summary>A keyframe and the frames that depend on it. For metadata every message is its own group.</summary>
     public sealed class Gop
     {
-        public Gop(IReadOnlyList<ErsRecord> frames)
+        public Gop(IReadOnlyList<ErsRecord> frames, uint codec)
         {
             if (frames.Count == 0) throw new ArgumentException("empty group", nameof(frames));
             Frames = frames;
+            Codec = codec;
         }
 
         public IReadOnlyList<ErsRecord> Frames { get; }
+
+        /// <summary>Codec id of the segment the group came from (<see cref="ErsHeader.CodecH264"/> etc.).</summary>
+        public uint Codec { get; }
 
         public long StartMicros => Frames[0].Micros;
 
@@ -169,14 +173,14 @@ namespace Edgerec.Client
                 if (record.IsHeartbeat || size == 0) continue;
                 if (record.IsKey)
                 {
-                    if (current != null) gops.Add(new Gop(current));
+                    if (current != null) gops.Add(new Gop(current, header.Codec));
                     current = new List<ErsRecord>();
                 }
 
                 current?.Add(record); // frames before the first keyframe cannot be decoded and are dropped
             }
 
-            if (current != null) gops.Add(new Gop(current));
+            if (current != null) gops.Add(new Gop(current, header.Codec));
             return gops.Count == 0 ? null : new Segment(header, gops);
         }
     }

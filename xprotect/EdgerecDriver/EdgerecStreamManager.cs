@@ -78,6 +78,8 @@ namespace EdgerecDriver
 
         protected int Sequence { get; set; }
 
+        protected ErsHeader Header => _stream.Header;
+
         public sealed override bool GetLiveFrame(TimeSpan timeout, out BaseDataHeader header, out byte[] data)
         {
             header = null;
@@ -154,7 +156,7 @@ namespace EdgerecDriver
             data = record.Data;
             header = new VideoHeader
             {
-                CodecType = VideoCodecType.H264,
+                CodecType = Header.Codec == ErsHeader.CodecH265 ? VideoCodecType.H265 : VideoCodecType.H264,
                 Length = (ulong)data.Length,
                 SequenceNumber = Sequence++,
                 SyncFrame = record.IsKey,

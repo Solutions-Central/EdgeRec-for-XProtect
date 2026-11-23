@@ -53,7 +53,7 @@ static gboolean native_resolution(guint* width, guint* height) {
 
 static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
     VdoMap* settings = vdo_map_new();
-    vdo_map_set_uint32(settings, "format", VDO_FORMAT_H264);
+    vdo_map_set_uint32(settings, "format", config.h265 ? VDO_FORMAT_H265 : VDO_FORMAT_H264);
     guint width = config.width, height = config.height;
     if ((width == 0 || height == 0) && !native_resolution(&width, &height))
         width = height = 0; /* let the camera pick its default */
@@ -64,9 +64,12 @@ static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
     vdo_map_set_boolean(settings, "frame.chunks", TRUE);
     if (with_rate_settings) {
         vdo_map_set_double(settings, "framerate", config.fps);
-        /* Fixed GOP so a keyframe arrives on schedule and segments can be cut there. */
         vdo_map_set_uint32(settings, "gop_length", config.gop);
-        vdo_map_set_uint32(settings, "zip.gop_mode", 0);
+        vdo_map_set_uint32(settings, "zip.strength", config.zip_strength);
+        vdo_map_set_uint32(settings, "zip.fps_mode", 0); /* keep the frame rate fixed */
+        vdo_map_set_uint32(settings, "zip.gop_mode", config.dynamic_gop ? 1 : 0);
+        if (config.dynamic_gop)
+            vdo_map_set_uint32(settings, "zip.max_gop_length", config.max_gop);
     }
     VdoStream* s = vdo_stream_new(settings, NULL, error);
     g_object_unref(settings);
@@ -148,7 +151,7 @@ static gboolean open_stream(gboolean log_failure) {
     }
     VdoMap* info = vdo_stream_get_info(s, &error);
     g_mutex_lock(&stats_lock);
-    stats.codec = ERS_CODEC_H264;
+    stats.codec = config.h265 ? ERS_CODEC_H265 : ERS_CODEC_H264;
     if (info) {
         stats.width  = vdo_map_get_uint32(info, "width", 0);
         stats.height = vdo_map_get_uint32(info, "height", 0);
@@ -157,8 +160,26 @@ static gboolean open_stream(gboolean log_failure) {
     } else {
         g_clear_error(&error);
     }
-    writer_set_format(track_writer(TRACK_VIDEO), stats.width, stats.height, stats.fps);
-    syslog(LOG_INFO, "Video: H.264 %ux%u at %.2f fps, keyframe every %u frames", stats.width, stats.height, stats.fps, config.gop);
+    writer_set_format(track_writer(TRACK_VIDEO), stats.codec, stats.width, stats.height, stats.fps);
+    if (config.dynamic_gop)
+        syslog(LOG_INFO,
+               "Video: %s %ux%u at %.2f fps, Zipstream %u, dynamic GOP %u..%u frames",
+               config.h265 ? "H.265" : "H.264",
+               stats.width,
+               stats.height,
+               stats.fps,
+               config.zip_strength,
+               config.gop,
+               config.max_gop);
+    else
+        syslog(LOG_INFO,
+               "Video: %s %ux%u at %.2f fps, Zipstream %u, keyframe every %u frames",
+               config.h265 ? "H.265" : "H.264",
+               stats.width,
+               stats.height,
+               stats.fps,
+               config.zip_strength,
+               config.gop);
     g_mutex_unlock(&stats_lock);
     stream = s;
     return TRUE;

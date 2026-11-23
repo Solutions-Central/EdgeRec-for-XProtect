@@ -71,8 +71,9 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     GString* j = g_string_new(NULL);
     g_string_append_printf(j, "{\"version\":\"%s\",\"now_us\":%" G_GINT64_FORMAT ",", EDGEREC_VERSION, g_get_real_time());
     g_string_append_printf(j,
-                           "\"video\":{\"codec\":\"h264\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
+                           "\"video\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
                            "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT "},",
+                           vs.codec == ERS_CODEC_H265 ? "h265" : "h264",
                            vs.width,
                            vs.height,
                            vs.fps,

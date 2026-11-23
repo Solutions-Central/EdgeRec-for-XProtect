@@ -13,7 +13,7 @@ void tracks_init(void) {
     writers[TRACK_VIDEO]    = writer_new(TRACK_VIDEO, ERS_CODEC_H264, VIDEO_SEGMENT_US);
     writers[TRACK_SCENE]    = writer_new(TRACK_SCENE, ERS_CODEC_AXIS_SCENE_JSON, META_SEGMENT_US);
     writers[TRACK_OBJTRACK] = writer_new(TRACK_OBJTRACK, ERS_CODEC_AXIS_TRACK_JSON, META_SEGMENT_US);
-    rings[TRACK_VIDEO]      = live_ring_new(256);
+    rings[TRACK_VIDEO]      = live_ring_new(512); /* must hold a whole (dynamic) GOP so live can start at a keyframe */
     rings[TRACK_SCENE]      = live_ring_new(64);
     rings[TRACK_OBJTRACK]   = live_ring_new(64);
 }

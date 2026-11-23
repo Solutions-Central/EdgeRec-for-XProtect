@@ -159,7 +159,7 @@ namespace EdgerecDriver
                             AnyMotion = true,
                             Header = new VideoHeader
                             {
-                                CodecType = VideoCodecType.H264,
+                                CodecType = g.Codec == ErsHeader.CodecH265 ? VideoCodecType.H265 : VideoCodecType.H264,
                                 Length = (ulong)r.Data.Length,
                                 SequenceNumber = n++,
                                 SyncFrame = r.IsKey,

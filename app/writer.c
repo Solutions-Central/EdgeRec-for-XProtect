@@ -28,6 +28,8 @@ struct TrackWriter {
     WriterStats st;
 };
 
+static void close_locked(TrackWriter* w);
+
 TrackWriter* writer_new(guint track, guint32 codec, gint64 rotate_us) {
     TrackWriter* w = g_new0(TrackWriter, 1);
     g_mutex_init(&w->lock);
@@ -54,8 +56,11 @@ void writer_header(TrackWriter* w, gint64 start_us, guint8* out) {
     g_mutex_unlock(&w->lock);
 }
 
-void writer_set_format(TrackWriter* w, guint width, guint height, gdouble fps) {
+void writer_set_format(TrackWriter* w, guint32 codec, guint width, guint height, gdouble fps) {
     g_mutex_lock(&w->lock);
+    if (w->codec != codec)
+        close_locked(w); /* a segment holds one codec */
+    w->codec     = codec;
     w->width     = (guint16)width;
     w->height    = (guint16)height;
     w->fps_milli = (guint32)(fps * 1000.0 + 0.5);

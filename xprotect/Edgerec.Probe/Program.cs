@@ -115,7 +115,8 @@ namespace Edgerec.Probe
         private static void LiveVideo(EdgerecClient client)
         {
             using LiveStream live = client.OpenLive(EdgeTrack.Video);
-            Check(live.Header.Codec == ErsHeader.CodecH264 && live.Header.Width > 0, $"live header: codec {live.Header.Codec}, {live.Header.Width}x{live.Header.Height}");
+            Check((live.Header.Codec == ErsHeader.CodecH264 || live.Header.Codec == ErsHeader.CodecH265) && live.Header.Width > 0,
+                $"live header: codec {(live.Header.Codec == ErsHeader.CodecH265 ? "H.265" : "H.264")}, {live.Header.Width}x{live.Header.Height} @ {live.Header.Fps} fps");
             var sw = Stopwatch.StartNew();
             int frames = 0, keys = 0;
             long firstTs = 0, lastTs = 0;
