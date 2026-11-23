@@ -140,7 +140,7 @@ namespace Edgerec.Probe
             double span = (lastTs - firstTs) / 1e6;
             Console.WriteLine($"{frames} frames, {keys} keyframes over {span:F2} s of camera time; latency now-last = {(EdgeTime.ToMicros(DateTime.UtcNow) - lastTs) / 1000} ms");
             Check(firstIsKey, "live starts at a keyframe");
-            Check(frames >= 60, "at least 20 fps arrived");
+            Check(frames >= live.Header.Fps * 2, $"at least {live.Header.Fps * 2 / 3:F0} fps arrived");
         }
 
         private static void Metadata(EdgerecClient client)
