@@ -6,6 +6,7 @@ using VideoOS.Platform.DriverFramework.Data.Settings;
 using VideoOS.Platform.DriverFramework.Definitions;
 using VideoOS.Platform.DriverFramework.Exceptions;
 using VideoOS.Platform.DriverFramework.Managers;
+using VideoOS.Platform.DriverFramework.Utilities;
 
 namespace EdgerecDriver
 {
@@ -51,14 +52,19 @@ namespace EdgerecDriver
 
         protected override ICollection<DeviceDefinitionBase> BuildDevices()
         {
-            IDictionary<string, string> cameraParams = null;
-            try
+            // The camera's own values, read on connect; this may run after the setup connection is closed.
+            IDictionary<string, string> cameraParams = Container.ConnectionManager.CameraImageParams;
+            if (cameraParams == null)
             {
-                cameraParams = Container.ConnectionManager.Client.GetParameters(ImageSettings.Group);
-            }
-            catch (Exception)
-            {
-                // fall back to the usual Axis defaults
+                try
+                {
+                    cameraParams = Container.ConnectionManager.Client.GetParameters(ImageSettings.Group);
+                }
+                catch (Exception ex)
+                {
+                    Toolbox.Log.LogError(nameof(EdgerecConfigurationManager),
+                        "camera image settings unknown, XProtect starts from Axis defaults: {0}", ex.Message);
+                }
             }
 
             return new List<DeviceDefinitionBase>
@@ -73,7 +79,7 @@ namespace EdgerecDriver
                     {
                         new StreamDefinition
                         {
-                            DisplayName = "Edge recording (H.264)",
+                            DisplayName = "Edge recording",
                             ReferenceId = Ids.VideoStream.ToString(),
                             Settings = new Dictionary<string, string>(),
                             RemotePlaybackSupport = true,

@@ -31,6 +31,9 @@ namespace EdgerecDriver
 
         public EdgeDevice Device { get; private set; }
 
+        /// <summary>The camera's ImageSource.I0 parameters as read on the last connect (kept after Close).</summary>
+        public IDictionary<string, string> CameraImageParams { get; private set; }
+
         public EdgerecClient Client
         {
             get
@@ -71,6 +74,17 @@ namespace EdgerecDriver
             }
 
             Toolbox.Log.Trace("edgerec {0} connected on {1}: {2} {3}", Status.Version, uri, Device.ProductName, Device.SerialNumber);
+
+            // Snapshot the camera's image settings before anything is applied: a newly added camera starts with
+            // these values in XProtect (BuildDevices), so adding it never changes the picture.
+            try
+            {
+                CameraImageParams = client.GetParameters(ImageSettings.Group);
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read the camera's image settings: {0}", ex.Message);
+            }
 
             if (!_watchingSettings)
             {

@@ -41,6 +41,28 @@ switch ($Action) {
     $json = $r | ConvertTo-Json -Depth 6
     if ($json.Length -gt 6000) { $json.Substring(0, 6000) + "`n..." } else { $json }
   }
+  'delete' {
+    # Address = REST path, e.g. hardware/<id>
+    Api DELETE $Address | Out-Null
+    "deleted $Address"
+  }
+  'setup' {
+    # Address = hardware id. Enables it and sets the edgerec layout: video stays on the camera (edge playback,
+    # no recording on the recording server); metadata is also recorded centrally for metadata search.
+    Api PATCH "hardware/$Address" @{ enabled = $true } | Out-Null
+    # Lists leave out disabled devices unless asked with ?disabled, and newly added devices start disabled.
+    $ofHardware = { param($kind) @((Api GET "hardware/$Address/$($kind)?disabled").array) }
+    foreach ($c in (& $ofHardware 'cameras')) {
+      if (-not $c) { continue }
+      Api PATCH "cameras/$($c.id)" @{ enabled = $true; edgeStorageEnabled = $true; edgeStoragePlaybackEnabled = $true; recordingEnabled = $false } | Out-Null
+      "camera   $($c.id)  $($c.displayName)"
+    }
+    foreach ($m in (& $ofHardware 'metadata')) {
+      if (-not $m) { continue }
+      Api PATCH "metadata/$($m.id)" @{ enabled = $true; edgeStorageEnabled = $true; edgeStoragePlaybackEnabled = $true; recordingEnabled = $true } | Out-Null
+      "metadata $($m.id)  $($m.displayName)"
+    }
+  }
   'tasks' {
     # Address = REST path of an object, e.g. hardware/<id>. Lists the tasks it supports.
     $r = Api GET "$($Address)?tasks"
@@ -48,8 +70,10 @@ switch ($Action) {
   }
   'task' {
     # Address = "<path>|<taskId>" with ~ instead of | when called through cmd.exe. Runs it and waits.
+    # A JSON body may come on stdin (the task's parameters); without one the API answers with the parameter template.
     $path, $taskName = ($Address -replace '~', '|').Split('|', 2)
-    $r = Api POST "$($path)?task=$taskName" @{}
+    $bodyText = if ([Console]::IsInputRedirected) { [Console]::In.ReadToEnd() -replace '^[^\x21-\x7E]+', '' } else { '' }
+    $r = if ($bodyText.Trim()) { Api POST "$($path)?task=$taskName" ($bodyText | ConvertFrom-Json) } else { Api POST "$($path)?task=$taskName" }
     $id = $r.result.path.id
     if (-not $id) { $r | ConvertTo-Json -Depth 6; break }
     for ($i = 0; $i -lt 90; $i++) {
