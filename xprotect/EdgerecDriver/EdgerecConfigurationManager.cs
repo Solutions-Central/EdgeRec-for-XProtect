@@ -1,0 +1,103 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using VideoOS.Platform.DriverFramework.Data;
+using VideoOS.Platform.DriverFramework.Data.Settings;
+using VideoOS.Platform.DriverFramework.Definitions;
+using VideoOS.Platform.DriverFramework.Exceptions;
+using VideoOS.Platform.DriverFramework.Managers;
+
+namespace EdgerecDriver
+{
+    /// <summary>One camera device (the edge-recorded H.264 stream) and one metadata device (Axis analytics as ONVIF).</summary>
+    public class EdgerecConfigurationManager : ConfigurationManager
+    {
+        public EdgerecConfigurationManager(EdgerecContainer container)
+            : base(container)
+        {
+        }
+
+        private new EdgerecContainer Container => (EdgerecContainer)base.Container;
+
+        protected override ProductInformation FetchProductInformation()
+        {
+            EdgerecConnectionManager connection = Container.ConnectionManager;
+            if (!connection.IsConnected || connection.Device == null) throw new ConnectionLostException("not connected to edgerec");
+            ProductDefinition product = Container.Definition.DriverInfo.SupportedProducts.First();
+            return new ProductInformation
+            {
+                ProductId = product.Id,
+                ProductName = product.Name,
+                ProductVersion = connection.Status?.Version ?? string.Empty,
+                MacAddress = MacFromSerial(connection.Device.SerialNumber),
+                Firmware = "AXIS OS",
+                FirmwareVersion = connection.Device.FirmwareVersion,
+                HardwareName = connection.Device.ProductName,
+                SerialNumber = connection.Device.SerialNumber,
+            };
+        }
+
+        /// <summary>An Axis serial number is the camera's MAC address.</summary>
+        private static string MacFromSerial(string serial) =>
+            serial != null && serial.Length == 12
+                ? string.Join(":", Enumerable.Range(0, 6).Select(i => serial.Substring(i * 2, 2)))
+                : serial ?? string.Empty;
+
+        protected override IDictionary<string, string> BuildHardwareSettings() => new Dictionary<string, string>();
+
+        protected override ICollection<ISetupField> BuildFields() => new List<ISetupField>();
+
+        protected override ICollection<EventDefinition> BuildHardwareEvents() => new List<EventDefinition>();
+
+        protected override ICollection<DeviceDefinitionBase> BuildDevices()
+        {
+            return new List<DeviceDefinitionBase>
+            {
+                new CameraDeviceDefinition
+                {
+                    DisplayName = "Camera",
+                    DeviceId = Ids.Camera.ToString(),
+                    DeviceEvents = new List<EventDefinition>(),
+                    Settings = new Dictionary<string, string>(),
+                    Streams = new List<StreamDefinition>
+                    {
+                        new StreamDefinition
+                        {
+                            DisplayName = "Edge recording (H.264)",
+                            ReferenceId = Ids.VideoStream.ToString(),
+                            Settings = new Dictionary<string, string>(),
+                            RemotePlaybackSupport = true,
+                        },
+                    },
+                },
+                new MetadataDeviceDefinition
+                {
+                    DisplayName = "Analytics metadata",
+                    DeviceId = Ids.Metadata.ToString(),
+                    DeviceEvents = new List<EventDefinition>(),
+                    Streams = new List<StreamDefinition>
+                    {
+                        new StreamDefinition
+                        {
+                            DisplayName = "Axis scene metadata (ONVIF)",
+                            ReferenceId = Ids.MetadataStream.ToString(),
+                            Settings = new Dictionary<string, string>(),
+                            RemotePlaybackSupport = true,
+                            MetadataTypes = new List<MetadataTypeDefinition>
+                            {
+                                new MetadataTypeDefinition
+                                {
+                                    DisplayName = "Objects",
+                                    DisplayNameId = MetadataType.BoundingBoxDisplayId,
+                                    MetadataType = MetadataType.BoundingBoxTypeId,
+                                    ValidTime = TimeSpan.FromSeconds(1),
+                                    Settings = new Dictionary<string, string>(),
+                                },
+                            },
+                        },
+                    },
+                },
+            };
+        }
+    }
+}

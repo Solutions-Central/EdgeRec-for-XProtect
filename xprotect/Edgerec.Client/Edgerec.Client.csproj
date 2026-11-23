@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Talks to the edgerec ACAP: HTTP API, segment and live-stream parsing, playback navigation.
+       No Milestone dependency, so it can be tested against a camera from any OS. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Edgerec.Client</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj" />
+  </ItemGroup>
+
+</Project>

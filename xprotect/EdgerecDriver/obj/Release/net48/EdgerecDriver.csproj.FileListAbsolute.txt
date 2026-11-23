@@ -1,0 +1,15 @@
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.csproj.AssemblyReference.cache
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.GeneratedMSBuildEditorConfig.editorconfig
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.AssemblyInfoInputs.cache
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.AssemblyInfo.cs
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.csproj.CoreCompileInputs.cache
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/EdgerecDriver.def
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/EdgerecDriver.dll
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/EdgerecDriver.pdb
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/Edgerec.Client.dll
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/XpMetadata.Core.dll
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/Edgerec.Client.pdb
+/home/dev/src/edgerec/xprotect/EdgerecDriver/bin/Release/net48/XpMetadata.Core.pdb
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.csproj.CopyComplete
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.dll
+/home/dev/src/edgerec/xprotect/EdgerecDriver/obj/Release/net48/EdgerecDriver.pdb

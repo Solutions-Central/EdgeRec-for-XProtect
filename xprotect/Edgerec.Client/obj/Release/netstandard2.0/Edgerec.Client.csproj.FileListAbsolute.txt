@@ -1,0 +1,13 @@
+/home/dev/src/edgerec/xprotect/Edgerec.Client/bin/Release/netstandard2.0/Edgerec.Client.deps.json
+/home/dev/src/edgerec/xprotect/Edgerec.Client/bin/Release/netstandard2.0/Edgerec.Client.dll
+/home/dev/src/edgerec/xprotect/Edgerec.Client/bin/Release/netstandard2.0/Edgerec.Client.pdb
+/home/dev/src/edgerec/xprotect/Edgerec.Client/bin/Release/netstandard2.0/XpMetadata.Core.dll
+/home/dev/src/edgerec/xprotect/Edgerec.Client/bin/Release/netstandard2.0/XpMetadata.Core.pdb
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.csproj.AssemblyReference.cache
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.GeneratedMSBuildEditorConfig.editorconfig
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.AssemblyInfoInputs.cache
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.AssemblyInfo.cs
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.csproj.CoreCompileInputs.cache
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.csproj.CopyComplete
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.dll
+/home/dev/src/edgerec/xprotect/Edgerec.Client/obj/Release/netstandard2.0/Edgerec.Client.pdb

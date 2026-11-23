@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "dgSpecHash": "cLTBy+qLVUWalAlKEgThaPGQyP3f9/p2XnEpbnTYBvBfL/0XU6dS4/iR/Qett+Tj2hO32No2MiUZBL90cZZGaA==",
+  "success": true,
+  "projectFilePath": "/home/dev/src/edgerec/xprotect/EdgerecDriver/EdgerecDriver.csproj",
+  "expectedPackageFiles": [
+    "/home/dev/.nuget/packages/microsoft.netframework.referenceassemblies/1.0.3/microsoft.netframework.referenceassemblies.1.0.3.nupkg.sha512",
+    "/home/dev/.nuget/packages/microsoft.netframework.referenceassemblies.net48/1.0.3/microsoft.netframework.referenceassemblies.net48.1.0.3.nupkg.sha512",
+    "/home/dev/.nuget/packages/milestonesystems.videoos.platform.driverframework/26.1.2/milestonesystems.videoos.platform.driverframework.26.1.2.nupkg.sha512"
+  ],
+  "logs": []
+}

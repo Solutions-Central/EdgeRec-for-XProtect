@@ -108,18 +108,20 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     return send_json(conn, j);
 }
 
-/* GET recordings?track=&from=&to= -> {"track":..,"segments":[[start_us,end_us,bytes],...],"truncated":bool} */
+/* GET recordings?track=&from=&to=&limit= -> {"track":..,"segments":[[start_us,end_us,bytes],...],"truncated":bool} */
 static int h_recordings(struct mg_connection* conn, void* cbdata) {
     (void)cbdata;
     const struct mg_request_info* ri = mg_get_request_info(conn);
     gint t                           = track_param(ri);
     if (t < 0)
         return send_error(conn, 400, "unknown track");
-    gint64 from = G_MININT64, to = G_MAXINT64;
+    gint64 from = G_MININT64, to = G_MAXINT64, limit = MAX_LIST;
     i64_param(ri, "from", &from);
     i64_param(ri, "to", &to);
+    if (!i64_param(ri, "limit", &limit) || limit < 1 || limit > MAX_LIST)
+        limit = MAX_LIST;
     gboolean truncated = FALSE;
-    GArray* a          = segstore_query((guint)t, from, to, MAX_LIST, &truncated);
+    GArray* a          = segstore_query((guint)t, from, to, (guint)limit, &truncated);
     GString* j         = g_string_new(NULL);
     g_string_append_printf(j, "{\"track\":\"%s\",\"segments\":[", track_name((guint)t));
     for (guint i = 0; i < a->len; i++) {

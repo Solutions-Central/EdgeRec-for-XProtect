@@ -1,0 +1,49 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v8.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v8.0": {
+      "Edgerec.Probe/0.1.0": {
+        "dependencies": {
+          "Edgerec.Client": "0.1.0"
+        },
+        "runtime": {
+          "Edgerec.Probe.dll": {}
+        }
+      },
+      "Edgerec.Client/0.1.0": {
+        "dependencies": {
+          "XpMetadata.Core": "0.1.0"
+        },
+        "runtime": {
+          "Edgerec.Client.dll": {}
+        }
+      },
+      "XpMetadata.Core/0.1.0": {
+        "runtime": {
+          "XpMetadata.Core.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Edgerec.Probe/0.1.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Edgerec.Client/0.1.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "XpMetadata.Core/0.1.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

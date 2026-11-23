@@ -1,0 +1,5 @@
+is_global = true
+build_property.RootNamespace = Edgerec.Client
+build_property.ProjectDir = /home/dev/src/edgerec/xprotect/Edgerec.Client/
+build_property.EnableComHosting = 
+build_property.EnableGeneratedComInterfaceComImportInterop = 
