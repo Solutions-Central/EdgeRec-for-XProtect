@@ -43,6 +43,7 @@ namespace EdgerecDriver
             };
             Guid id = Guid.NewGuid();
             lock (_lock) _sessions[id] = session;
+            Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "playback session {0} opened for {1} (not an error)", id, EdgeTracks.Name(track));
             return id;
         }
 

@@ -14,7 +14,7 @@
             "vendor": "edgerec",
             "vendorId": "1234567890",
             "runMode": "respawn",
-            "version": "0.1.1",
+            "version": "0.1.2",
             "compatibleOsVersions": [
                 {
                     "max": "13"

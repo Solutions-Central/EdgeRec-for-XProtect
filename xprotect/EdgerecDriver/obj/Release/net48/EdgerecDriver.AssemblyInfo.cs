@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EdgerecDriver")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+20e44e5cedd330ed4ccf35c718fe4f934e1c7bdf")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+02b75d0590522c12b5624f84ac1e64597008dd1e")]
 [assembly: System.Reflection.AssemblyProductAttribute("edgerec for Milestone XProtect")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EdgerecDriver")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]

@@ -35,6 +35,47 @@ switch ($Action) {
     (Api GET "recordingServers/$($rs.id)/hardware").array | ForEach-Object {
       "  {0} | {1} | enabled {2} | driver {3} | id {4}" -f $_.displayName, $_.address, $_.enabled, $_.hardwareDriverPath.id, $_.id }
   }
+  'get' {
+    # Address = REST path under /API/rest/v1/, e.g. cameras/<id>
+    $r = Api GET $Address
+    $json = $r | ConvertTo-Json -Depth 6
+    if ($json.Length -gt 6000) { $json.Substring(0, 6000) + "`n..." } else { $json }
+  }
+  'patch' {
+    # Address = REST path; the JSON body comes on stdin. Prints the fields that were sent, as now stored.
+    $json = [Console]::In.ReadToEnd() -replace '^[^\x21-\x7E]+', ''
+    $body = $json | ConvertFrom-Json
+    Api PATCH $Address $body | Out-Null
+    $now = (Api GET $Address).data
+    foreach ($p in $body.PSObject.Properties) { "  {0} = {1}" -f $p.Name, ($now.($p.Name) | ConvertTo-Json -Compress) }
+  }
+  'enable' {
+    # Address = hardware id. Enables the hardware and all its cameras and metadata devices.
+    Api PATCH "hardware/$Address" @{ enabled = $true } | Out-Null
+    "hardware enabled"
+    foreach ($kind in 'cameras', 'metadata') {
+      foreach ($d in @((Api GET "hardware/$Address/$kind").array)) {
+        if ($d) { Api PATCH "$kind/$($d.id)" @{ enabled = $true } | Out-Null; "  enabled $kind $($d.displayName)" }
+      }
+    }
+  }
+  'inspect' {
+    # Address = hardware id. Shows its devices and every camera field about recording, edge storage or playback.
+    $hw = (Api GET "hardware/$Address").data
+    "hardware: $($hw.displayName) | $($hw.address) | enabled $($hw.enabled) | model $($hw.model)"
+    foreach ($kind in 'cameras', 'metadata') {
+      $list = Api GET "hardware/$Address/$kind"
+      "  $kind -> " + (($list | ConvertTo-Json -Depth 2 -Compress) -replace '(.{300}).+', '$1...')
+      foreach ($d in @($list.array)) {
+        if (-not $d) { continue }
+        "  {0}: {1} | enabled {2} | id {3}" -f $kind, $d.displayName, $d.enabled, $d.id
+        if ($kind -eq 'cameras') {
+          $d.PSObject.Properties | Where-Object { $_.Name -match 'edge|record|remote|playback|retriev|prebuffer|motion' } |
+            ForEach-Object { "      {0} = {1}" -f $_.Name, ($_.Value | ConvertTo-Json -Compress -Depth 3) }
+        }
+      }
+    }
+  }
   'add' {
     $login = [Console]::In.ReadLine() -replace '^[^\x21-\x7E]+', ''   # drop a byte-order mark in whatever form it was decoded
     $user, $pass = $login.Split(':', 2)

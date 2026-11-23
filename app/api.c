@@ -21,6 +21,7 @@
 
 static struct mg_context* ctx = NULL;
 static gint stopping          = 0;
+static gint live_clients      = 0;
 
 static int send_json(struct mg_connection* conn, GString* body) {
     mg_send_http_ok(conn, "application/json", (long long)body->len);
@@ -211,7 +212,11 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
     mg_send_http_ok(conn, "application/octet-stream", -1);
     if (mg_send_chunk(conn, (const char*)hb, ERS_HEADER_SIZE) <= 0)
         return 200;
-    guint64 seq = live_ring_start_seq(ring);
+    gint clients = g_atomic_int_add(&live_clients, 1) + 1;
+    syslog(LOG_INFO, "Live %s: client connected (%d live client(s))", track_name((guint)t), clients);
+    guint64 sent_records = 0;
+    gint64 started       = g_get_monotonic_time();
+    guint64 seq          = live_ring_start_seq(ring);
     while (!g_atomic_int_get(&stopping)) {
         gboolean evicted = FALSE;
         LiveFrame* f     = live_ring_get(ring, seq, LIVE_WAIT_MS, &evicted);
@@ -229,8 +234,16 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
         live_frame_unref(f);
         if (!sent)
             break;
+        sent_records++;
     }
     mg_send_chunk(conn, "", 0);
+    clients = g_atomic_int_add(&live_clients, -1) - 1;
+    syslog(LOG_INFO,
+           "Live %s: client left after %" G_GINT64_FORMAT " s, %" G_GUINT64_FORMAT " records (%d live client(s))",
+           track_name((guint)t),
+           (g_get_monotonic_time() - started) / G_USEC_PER_SEC,
+           sent_records,
+           clients);
     return 200;
 }
 
