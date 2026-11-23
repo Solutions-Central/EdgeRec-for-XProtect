@@ -5,7 +5,7 @@
 #include <glib.h>
 
 typedef struct {
-    guint width;
+    guint width;  /* 0 = the camera's full resolution in its native aspect ratio */
     guint height;
     gdouble fps;
     guint gop; /* frames between keyframes */

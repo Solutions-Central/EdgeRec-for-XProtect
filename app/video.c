@@ -5,6 +5,7 @@
 
 #include "common.h"
 #include "tracks.h"
+#include "vdo-channel.h"
 #include "vdo-error.h"
 #include "vdo-map.h"
 #include "vdo-stream.h"
@@ -22,11 +23,44 @@ static VideoStats stats;
 static gint64 window_start = 0;
 static guint64 window_bytes = 0;
 
+/* The camera's full resolution in its native aspect ratio (follows the sensor's capture mode). */
+static gboolean native_resolution(guint* width, guint* height) {
+    GError* error   = NULL;
+    gboolean found  = FALSE;
+    VdoChannel* ch  = vdo_channel_get(1, &error);
+    if (!ch) {
+        syslog(LOG_WARNING, "Cannot query video channel 1: %s", error ? error->message : "unknown error");
+        g_clear_error(&error);
+        return FALSE;
+    }
+    VdoMap* filter = vdo_map_new();
+    vdo_map_set_string(filter, "aspect_ratio", "native");
+    vdo_map_set_string(filter, "select", "max");
+    VdoResolutionSet* set = vdo_channel_get_resolutions(ch, filter, &error);
+    if (set && set->count > 0) {
+        *width  = set->resolutions[0].width;
+        *height = set->resolutions[0].height;
+        found   = TRUE;
+    } else {
+        syslog(LOG_WARNING, "Cannot read native resolutions: %s", error ? error->message : "none listed");
+        g_clear_error(&error);
+    }
+    g_free(set);
+    g_object_unref(filter);
+    g_object_unref(ch);
+    return found;
+}
+
 static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
     VdoMap* settings = vdo_map_new();
     vdo_map_set_uint32(settings, "format", VDO_FORMAT_H264);
-    VdoPair32u resolution = {.w = config.width, .h = config.height};
-    vdo_map_set_pair32u(settings, "resolution", resolution);
+    guint width = config.width, height = config.height;
+    if ((width == 0 || height == 0) && !native_resolution(&width, &height))
+        width = height = 0; /* let the camera pick its default */
+    if (width > 0 && height > 0) {
+        VdoPair32u resolution = {.w = width, .h = height};
+        vdo_map_set_pair32u(settings, "resolution", resolution);
+    }
     vdo_map_set_boolean(settings, "frame.chunks", TRUE);
     if (with_rate_settings) {
         vdo_map_set_double(settings, "framerate", config.fps);

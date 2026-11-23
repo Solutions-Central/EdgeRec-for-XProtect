@@ -173,7 +173,7 @@ int main(void) {
     g_unix_signal_add(SIGINT, on_signal, NULL);
 
     tracks_init();
-    VideoConfig vcfg = {.width = 1920, .height = 1080, .fps = 30.0, .gop = 30};
+    VideoConfig vcfg = {.width = 0, .height = 0, .fps = 30.0, .gop = 30}; /* full native resolution */
     if (!video_start(&vcfg, loop)) {
         tracks_free();
         return EXIT_FAILURE;
