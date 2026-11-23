@@ -61,7 +61,6 @@ static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
         VdoPair32u resolution = {.w = width, .h = height};
         vdo_map_set_pair32u(settings, "resolution", resolution);
     }
-    vdo_map_set_boolean(settings, "frame.chunks", TRUE);
     if (with_rate_settings) {
         vdo_map_set_double(settings, "framerate", config.fps);
         vdo_map_set_uint32(settings, "gop_length", config.gop);
@@ -76,19 +75,32 @@ static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
     return s;
 }
 
-static LiveFrame* copy_frame(VdoFrame* frame) {
+/* Copies a whole encoded frame. Streams are opened without "frame.chunks", so buffers are contiguous; a sparse
+ * buffer (e.g. one chunk per H.265 tile) is still handled by taking every chunk until an empty one. */
+static LiveFrame* copy_frame(VdoBuffer* buffer) {
+    VdoFrame* frame   = vdo_buffer_get_frame(buffer);
     VdoFrameType type = vdo_frame_get_frame_type(frame);
     gboolean key      = type == VDO_FRAME_TYPE_H264_IDR || type == VDO_FRAME_TYPE_H264_I ||
                    type == VDO_FRAME_TYPE_H265_IDR || type == VDO_FRAME_TYPE_H265_I;
     gsize size = vdo_frame_get_size(frame);
     if (size == 0 || size > ERS_MAX_FRAME)
         return NULL;
-    guint64 utc_us     = vdo_frame_get_utc_timestamp(frame);
-    LiveFrame* f       = live_frame_new((gint64)utc_us, key ? ERS_FLAG_KEY : 0u, (guint32)size);
-    gboolean contiguous = vdo_buffer_is_contiguous(frame);
-    gsize off          = 0;
+    guint64 utc_us = vdo_frame_get_utc_timestamp(frame);
+    LiveFrame* f   = live_frame_new((gint64)utc_us, key ? ERS_FLAG_KEY : 0u, (guint32)size);
+
+    if (vdo_buffer_is_contiguous(buffer)) {
+        gconstpointer data = vdo_buffer_get_data(buffer);
+        if (!data) {
+            live_frame_unref(f);
+            return NULL;
+        }
+        memcpy(f->data, data, size);
+        return f;
+    }
+
+    gsize off = 0;
     for (;;) {
-        GError* error = NULL;
+        GError* error  = NULL;
         VdoChunk chunk = vdo_frame_take_chunk(frame, &error);
         if (chunk.type == VDO_CHUNK_ERROR || off + chunk.size > size) {
             g_clear_error(&error);
@@ -99,8 +111,6 @@ static LiveFrame* copy_frame(VdoFrame* frame) {
             break;
         memcpy(f->data + off, chunk.data, chunk.size);
         off += chunk.size;
-        if (contiguous)
-            break;
     }
     f->size = (guint32)off;
     return f;
@@ -230,7 +240,7 @@ static gpointer capture_thread(gpointer data) {
             nap(500);
             continue;
         }
-        LiveFrame* f = copy_frame(vdo_buffer_get_frame(buffer));
+        LiveFrame* f = copy_frame(buffer);
         if (!vdo_stream_buffer_unref(stream, &buffer, &error))
             g_clear_error(&error);
         if (!f)

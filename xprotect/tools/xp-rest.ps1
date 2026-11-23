@@ -41,6 +41,24 @@ switch ($Action) {
     $json = $r | ConvertTo-Json -Depth 6
     if ($json.Length -gt 6000) { $json.Substring(0, 6000) + "`n..." } else { $json }
   }
+  'tasks' {
+    # Address = REST path of an object, e.g. hardware/<id>. Lists the tasks it supports.
+    $r = Api GET "$($Address)?tasks"
+    ($r.array | ForEach-Object { "  {0} ({1})" -f $_.id, $_.displayName }) -join "`n"
+  }
+  'task' {
+    # Address = "<path>|<taskId>" with ~ instead of | when called through cmd.exe. Runs it and waits.
+    $path, $taskName = ($Address -replace '~', '|').Split('|', 2)
+    $r = Api POST "$($path)?task=$taskName" @{}
+    $id = $r.result.path.id
+    if (-not $id) { $r | ConvertTo-Json -Depth 6; break }
+    for ($i = 0; $i -lt 90; $i++) {
+      Start-Sleep -Seconds 2
+      $t = (Api GET "tasks/$id").data
+      if ($t.state -match 'Success|Error|Fail') { break }
+    }
+    $t | ConvertTo-Json -Depth 6
+  }
   'patch' {
     # Address = REST path; the JSON body comes on stdin. Prints the fields that were sent, as now stored.
     $json = [Console]::In.ReadToEnd() -replace '^[^\x21-\x7E]+', ''

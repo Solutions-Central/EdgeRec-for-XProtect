@@ -45,12 +45,22 @@ namespace EdgerecDriver
 
         protected override IDictionary<string, string> BuildHardwareSettings() => new Dictionary<string, string>();
 
-        protected override ICollection<ISetupField> BuildFields() => new List<ISetupField>();
+        protected override ICollection<ISetupField> BuildFields() => ImageSettings.BuildFields();
 
         protected override ICollection<EventDefinition> BuildHardwareEvents() => new List<EventDefinition>();
 
         protected override ICollection<DeviceDefinitionBase> BuildDevices()
         {
+            IDictionary<string, string> cameraParams = null;
+            try
+            {
+                cameraParams = Container.ConnectionManager.Client.GetParameters(ImageSettings.Group);
+            }
+            catch (Exception)
+            {
+                // fall back to the usual Axis defaults
+            }
+
             return new List<DeviceDefinitionBase>
             {
                 new CameraDeviceDefinition
@@ -58,7 +68,7 @@ namespace EdgerecDriver
                     DisplayName = "Camera",
                     DeviceId = Ids.Camera.ToString(),
                     DeviceEvents = new List<EventDefinition>(),
-                    Settings = new Dictionary<string, string>(),
+                    Settings = ImageSettings.InitialValues(cameraParams),
                     Streams = new List<StreamDefinition>
                     {
                         new StreamDefinition

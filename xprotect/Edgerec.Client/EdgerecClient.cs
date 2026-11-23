@@ -120,6 +120,39 @@ namespace Edgerec.Client
             };
         }
 
+        /// <summary>VAPIX parameters of a group, e.g. "ImageSource.I0", keyed without the "root." prefix.</summary>
+        public IDictionary<string, string> GetParameters(string group)
+        {
+            using HttpResponseMessage response = Send(() =>
+                _http.GetAsync(new Uri(_root, "axis-cgi/param.cgi?action=list&group=" + Uri.EscapeDataString(group))));
+            string text = response.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
+            var result = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (string raw in text.Split('\n'))
+            {
+                string line = raw.TrimEnd('\r');
+                int eq = line.IndexOf('=');
+                if (eq <= 0) continue;
+                string key = line.Substring(0, eq);
+                if (key.StartsWith("root.", StringComparison.Ordinal)) key = key.Substring(5);
+                result[key] = line.Substring(eq + 1);
+            }
+
+            return result;
+        }
+
+        /// <summary>Updates VAPIX parameters (keys without "root."). Throws if the camera refuses any of them.</summary>
+        public void SetParameters(IDictionary<string, string> values)
+        {
+            if (values.Count == 0) return;
+            var sb = new StringBuilder("axis-cgi/param.cgi?action=update");
+            foreach (KeyValuePair<string, string> kv in values)
+                sb.Append('&').Append(Uri.EscapeDataString(kv.Key)).Append('=').Append(Uri.EscapeDataString(kv.Value));
+            using HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_root, sb.ToString())));
+            string text = response.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult().Trim();
+            if (!text.StartsWith("OK", StringComparison.Ordinal))
+                throw new EdgeHttpException(HttpStatusCode.BadRequest, "the camera refused the parameter update: " + text);
+        }
+
         /// <summary>Continuous recorded spans overlapping [from, to].</summary>
         public IReadOnlyList<TimeRange> GetRanges(EdgeTrack track, long fromMicros, long toMicros, int gapMs = 1500)
         {

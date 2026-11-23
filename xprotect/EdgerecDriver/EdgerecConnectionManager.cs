@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Security;
 using Edgerec.Client;
@@ -19,6 +20,7 @@ namespace EdgerecDriver
         private EdgerecClient _client;
         private bool _connected;
         private DateTime _lastCheck = DateTime.MinValue;
+        private bool _watchingSettings;
 
         public EdgerecConnectionManager(EdgerecContainer container)
             : base(container)
@@ -69,6 +71,63 @@ namespace EdgerecDriver
             }
 
             Toolbox.Log.Trace("edgerec {0} connected on {1}: {2} {3}", Status.Version, uri, Device.ProductName, Device.SerialNumber);
+
+            if (!_watchingSettings)
+            {
+                Container.SettingsManager.OnSettingsChanged += OnSettingsChanged;
+                _watchingSettings = true;
+            }
+
+            ApplyStoredImageSettings();
+        }
+
+        /// <summary>After (re)connecting, makes the camera match the image settings XProtect holds.</summary>
+        private void ApplyStoredImageSettings()
+        {
+            var desired = new List<KeyValuePair<string, string>>();
+            foreach (ImageSetting s in ImageSettings.All)
+            {
+                try
+                {
+                    DeviceSetting stored = Container.SettingsManager.GetSetting(new DeviceSetting(s.Key, Ids.Camera.ToString(), string.Empty));
+                    if (!string.IsNullOrEmpty(stored?.Value)) desired.Add(new KeyValuePair<string, string>(s.Key, stored.Value));
+                }
+                catch (Exception)
+                {
+                    // not stored yet (hardware being added): nothing to apply
+                }
+            }
+
+            ApplyImageSettings(desired, "on connect");
+        }
+
+        private void OnSettingsChanged(object sender, SettingsChangedEventArgs e)
+        {
+            string camera = Ids.Camera.ToString();
+            var desired = e.Settings
+                .OfType<DeviceSetting>()
+                .Where(s => string.Equals(s.DeviceId, camera, StringComparison.OrdinalIgnoreCase) && ImageSettings.Find(s.Key) != null)
+                .Select(s => new KeyValuePair<string, string>(s.Key, s.Value))
+                .ToList();
+            if (desired.Count > 0) ApplyImageSettings(desired, "changed in XProtect");
+        }
+
+        private void ApplyImageSettings(ICollection<KeyValuePair<string, string>> desired, string why)
+        {
+            if (desired.Count == 0) return;
+            try
+            {
+                EdgerecClient client = Client;
+                Dictionary<string, string> changes = ImageSettings.Differences(desired, client.GetParameters(ImageSettings.Group));
+                if (changes.Count == 0) return;
+                client.SetParameters(changes);
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "image settings written to the camera ({0}): {1} (not an error)",
+                    why, string.Join(", ", changes.Select(c => c.Key + "=" + c.Value)));
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not write image settings ({0}): {1}", why, ex.Message);
+            }
         }
 
         public override void Close()

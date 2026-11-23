@@ -29,6 +29,9 @@ namespace Edgerec.Probe
                 return 2;
             }
 
+            int dumpArg = Array.IndexOf(args, "--dump");
+            if (dumpArg >= 0 && dumpArg + 1 < args.Length) _dumpPath = args[dumpArg + 1];
+
             int colon = login.IndexOf(':');
             var credential = new NetworkCredential(login.Substring(0, colon), login.Substring(colon + 1));
             using var client = new EdgerecClient(new Uri("http://" + args[0] + "/"), credential);
@@ -112,9 +115,13 @@ namespace Edgerec.Probe
             Check(first != null && first.Frames[0].IsKey, $"First() = {(first == null ? "none" : Fmt(first.StartMicros))}");
         }
 
+        /// <summary>Set by "--dump file": the live video records are also written there as an Annex-B elementary stream.</summary>
+        private static string? _dumpPath;
+
         private static void LiveVideo(EdgerecClient client)
         {
             using LiveStream live = client.OpenLive(EdgeTrack.Video);
+            using System.IO.FileStream? dump = _dumpPath == null ? null : System.IO.File.Create(_dumpPath);
             Check((live.Header.Codec == ErsHeader.CodecH264 || live.Header.Codec == ErsHeader.CodecH265) && live.Header.Width > 0,
                 $"live header: codec {(live.Header.Codec == ErsHeader.CodecH265 ? "H.265" : "H.264")}, {live.Header.Width}x{live.Header.Height} @ {live.Header.Fps} fps");
             var sw = Stopwatch.StartNew();
@@ -130,11 +137,13 @@ namespace Edgerec.Probe
                 {
                     firstIsKey = r.IsKey;
                     firstTs = r.Micros;
+                    Console.WriteLine($"first keyframe {r.Data.Length / 1024} KB, NAL units: {NalSummary(r.Data, live.Header.Codec == ErsHeader.CodecH265)}");
                 }
 
                 lastTs = r.Micros;
                 frames++;
                 if (r.IsKey) keys++;
+                dump?.Write(r.Data, 0, r.Data.Length);
             }
 
             double span = (lastTs - firstTs) / 1e6;
@@ -170,6 +179,23 @@ namespace Edgerec.Probe
             Console.WriteLine($"{docs} documents read, {translator.DocumentsRejected} rejected, {objects} objects");
             Check(docs > 0 && translator.DocumentsRejected == 0, "every Axis scene document translated");
             if (sample != null) Console.WriteLine(sample.Length > 900 ? sample.Substring(0, 900) + " ..." : sample);
+        }
+
+        /// <summary>NAL unit types in an Annex-B access unit, e.g. "VPS SPS PPS IDR x3".</summary>
+        private static string NalSummary(byte[] au, bool h265)
+        {
+            var names = new List<string>();
+            for (int i = 0; i + 3 < au.Length; i++)
+            {
+                if (au[i] != 0 || au[i + 1] != 0 || au[i + 2] != 1) continue;
+                int t = h265 ? (au[i + 3] >> 1) & 0x3f : au[i + 3] & 0x1f;
+                names.Add(h265
+                    ? t switch { 32 => "VPS", 33 => "SPS", 34 => "PPS", 39 => "SEI", 40 => "SEI", 19 => "IDR", 20 => "IDR", 21 => "CRA", 1 => "slice", 0 => "slice", _ => "t" + t }
+                    : t switch { 7 => "SPS", 8 => "PPS", 6 => "SEI", 5 => "IDR", 1 => "slice", _ => "t" + t });
+                i += 3;
+            }
+
+            return string.Join(" ", names.GroupBy(n => n).Select(g => g.Count() > 1 ? $"{g.Key} x{g.Count()}" : g.Key));
         }
 
         private static string Fmt(long micros) => EdgeTime.ToUtc(micros).ToString("yyyy-MM-dd HH:mm:ss.fff") + "Z";
