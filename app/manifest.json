@@ -1,0 +1,34 @@
+{
+    "schemaVersion": "2.2.0",
+    "resources": {
+        "linux": {
+            "user": {
+                "groups": ["video", "storage"]
+            }
+        }
+    },
+    "acapPackageConf": {
+        "setup": {
+            "friendlyName": "Edge Recorder",
+            "appName": "edgerec",
+            "vendor": "edgerec",
+            "vendorId": "1234567890",
+            "runMode": "respawn",
+            "version": "0.1.0",
+            "compatibleOsVersions": [
+                {
+                    "max": "13"
+                }
+            ]
+        },
+        "configuration": {
+            "reverseProxy": [
+                {
+                    "apiPath": "api",
+                    "target": "http://localhost:2101/",
+                    "access": "admin"
+                }
+            ]
+        }
+    }
+}

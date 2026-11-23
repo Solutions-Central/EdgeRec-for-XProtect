@@ -1,0 +1,262 @@
+#include "api.h"
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <syslog.h>
+
+#include "civetweb.h"
+#include "common.h"
+#include "segstore.h"
+#include "tracks.h"
+#include "video.h"
+
+/* Bound to loopback only: every request must come through the camera's reverse proxy,
+ * which enforces the access level declared in manifest.json. */
+#define API_LISTEN    "127.0.0.1:2101"
+#define API_PREFIX    "/local/edgerec/api"
+#define LIVE_WAIT_MS  2000
+#define MAX_LIST      50000u
+#define DEFAULT_GAP_US (1500 * 1000)
+
+static struct mg_context* ctx = NULL;
+static gint stopping          = 0;
+
+static int send_json(struct mg_connection* conn, GString* body) {
+    mg_send_http_ok(conn, "application/json", (long long)body->len);
+    mg_write(conn, body->str, body->len);
+    g_string_free(body, TRUE);
+    return 200;
+}
+
+static int send_error(struct mg_connection* conn, int status, const char* message) {
+    mg_send_http_error(conn, status, "%s", message);
+    return status;
+}
+
+static gboolean query_var(const struct mg_request_info* ri, const char* name, char* buf, size_t len) {
+    if (!ri->query_string)
+        return FALSE;
+    return mg_get_var(ri->query_string, strlen(ri->query_string), name, buf, len) > 0;
+}
+
+static gboolean i64_param(const struct mg_request_info* ri, const char* name, gint64* out) {
+    char buf[32];
+    if (!query_var(ri, name, buf, sizeof buf))
+        return FALSE;
+    char* end = NULL;
+    errno     = 0;
+    long long v = strtoll(buf, &end, 10);
+    if (errno != 0 || end == buf || *end != '\0')
+        return FALSE;
+    *out = (gint64)v;
+    return TRUE;
+}
+
+/* track=video|scene|objtrack, default video. Returns -1 for an unknown name. */
+static gint track_param(const struct mg_request_info* ri) {
+    char buf[16];
+    if (!query_var(ri, "track", buf, sizeof buf))
+        return TRACK_VIDEO;
+    return track_from_name(buf);
+}
+
+static int h_status(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    VideoStats vs;
+    StoreStats ss;
+    video_stats(&vs);
+    segstore_stats(TRACK_VIDEO, &ss);
+    GString* j = g_string_new(NULL);
+    g_string_append_printf(j, "{\"version\":\"%s\",\"now_us\":%" G_GINT64_FORMAT ",", EDGEREC_VERSION, g_get_real_time());
+    g_string_append_printf(j,
+                           "\"video\":{\"codec\":\"h264\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
+                           "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT "},",
+                           vs.width,
+                           vs.height,
+                           vs.fps,
+                           vs.bitrate_bps,
+                           vs.frames,
+                           vs.keyframes);
+    g_string_append_printf(j,
+                           "\"storage\":{\"open\":%s,\"disk_total\":%" G_GUINT64_FORMAT ",\"disk_free\":%" G_GUINT64_FORMAT
+                           ",\"deleted_segments\":%" G_GUINT64_FORMAT "},\"tracks\":{",
+                           ss.open ? "true" : "false",
+                           ss.disk_total,
+                           ss.disk_free,
+                           ss.deleted_total);
+    for (guint t = 0; t < TRACK_COUNT; t++) {
+        WriterStats ws;
+        writer_stats(track_writer(t), &ws);
+        segstore_stats(t, &ss);
+        g_string_append_printf(j,
+                               "%s\"%s\":{\"segments\":%u,\"oldest_us\":%" G_GINT64_FORMAT ",\"newest_us\":%" G_GINT64_FORMAT
+                               ",\"bytes\":%" G_GUINT64_FORMAT ",\"records\":%" G_GUINT64_FORMAT ",\"last_record_us\":%" G_GINT64_FORMAT
+                               ",\"segments_written\":%" G_GUINT64_FORMAT ",\"write_errors\":%" G_GUINT64_FORMAT "}",
+                               t ? "," : "",
+                               track_name(t),
+                               ss.count,
+                               ss.oldest_us,
+                               ss.newest_us,
+                               ss.bytes,
+                               ws.records,
+                               ws.last_us,
+                               ws.segments,
+                               ws.write_errors);
+    }
+    g_string_append(j, "}}");
+    return send_json(conn, j);
+}
+
+/* GET recordings?track=&from=&to= -> {"track":..,"segments":[[start_us,end_us,bytes],...],"truncated":bool} */
+static int h_recordings(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    gint t                           = track_param(ri);
+    if (t < 0)
+        return send_error(conn, 400, "unknown track");
+    gint64 from = G_MININT64, to = G_MAXINT64;
+    i64_param(ri, "from", &from);
+    i64_param(ri, "to", &to);
+    gboolean truncated = FALSE;
+    GArray* a          = segstore_query((guint)t, from, to, MAX_LIST, &truncated);
+    GString* j         = g_string_new(NULL);
+    g_string_append_printf(j, "{\"track\":\"%s\",\"segments\":[", track_name((guint)t));
+    for (guint i = 0; i < a->len; i++) {
+        const SegInfo* s = &g_array_index(a, SegInfo, i);
+        g_string_append_printf(j,
+                               "%s[%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT ",%" G_GUINT64_FORMAT "]",
+                               i ? "," : "",
+                               s->start_us,
+                               s->end_us,
+                               s->bytes);
+    }
+    g_string_append_printf(j, "],\"truncated\":%s}", truncated ? "true" : "false");
+    g_array_free(a, TRUE);
+    return send_json(conn, j);
+}
+
+/* GET ranges?track=&from=&to=&gap_ms= -> {"track":..,"ranges":[[start_us,end_us],...]}
+ * Segments closer than gap_ms (default 1500) are merged into one recorded range. */
+static int h_ranges(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    gint t                           = track_param(ri);
+    if (t < 0)
+        return send_error(conn, 400, "unknown track");
+    gint64 from = G_MININT64, to = G_MAXINT64, gap_ms = 0;
+    i64_param(ri, "from", &from);
+    i64_param(ri, "to", &to);
+    gint64 gap_us = i64_param(ri, "gap_ms", &gap_ms) && gap_ms >= 0 ? gap_ms * 1000 : DEFAULT_GAP_US;
+    gboolean truncated = FALSE;
+    GArray* a          = segstore_query((guint)t, from, to, G_MAXUINT, &truncated);
+    GString* j         = g_string_new(NULL);
+    g_string_append_printf(j, "{\"track\":\"%s\",\"ranges\":[", track_name((guint)t));
+    guint n = 0;
+    for (guint i = 0; i < a->len;) {
+        gint64 rs = g_array_index(a, SegInfo, i).start_us;
+        gint64 re = g_array_index(a, SegInfo, i).end_us;
+        for (i++; i < a->len && g_array_index(a, SegInfo, i).start_us - re <= gap_us; i++)
+            re = MAX(re, g_array_index(a, SegInfo, i).end_us);
+        g_string_append_printf(j, "%s[%" G_GINT64_FORMAT ",%" G_GINT64_FORMAT "]", n++ ? "," : "", rs, re);
+    }
+    g_string_append(j, "]}");
+    g_array_free(a, TRUE);
+    return send_json(conn, j);
+}
+
+/* GET segment?track=&start=<exact start_us> or &at=<any time> -> the segment file (see docs/FORMAT.md). */
+static int h_segment(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    gint t                           = track_param(ri);
+    if (t < 0)
+        return send_error(conn, 400, "unknown track");
+    gint64 v    = 0;
+    gchar* path = NULL;
+    if (i64_param(ri, "start", &v))
+        path = segstore_segment_path((guint)t, v, NULL);
+    else if (i64_param(ri, "at", &v))
+        path = segstore_segment_at((guint)t, v, NULL);
+    else
+        return send_error(conn, 400, "start or at required");
+    if (!path)
+        return send_error(conn, 404, "no such segment");
+    mg_send_mime_file(conn, path, "application/octet-stream");
+    g_free(path);
+    return 200;
+}
+
+static gboolean send_record(struct mg_connection* conn, gint64 ts_us, guint32 flags, const guint8* data, guint32 size) {
+    guint8 rb[ERS_RECORD_SIZE];
+    ers_encode_record(ts_us, size, flags, rb);
+    if (mg_send_chunk(conn, (const char*)rb, ERS_RECORD_SIZE) <= 0)
+        return FALSE;
+    return size == 0 || mg_send_chunk(conn, (const char*)data, size) > 0;
+}
+
+/* GET live?track= -> chunked stream: segment header (start 0), then records as they arrive.
+ * Video starts at the newest keyframe. Idle streams get an empty heartbeat record every 2 s. */
+static int h_live(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    gint t                           = track_param(ri);
+    if (t < 0)
+        return send_error(conn, 400, "unknown track");
+    LiveRing* ring = track_ring((guint)t);
+    guint8 hb[ERS_HEADER_SIZE];
+    writer_header(track_writer((guint)t), 0, hb);
+    mg_send_http_ok(conn, "application/octet-stream", -1);
+    if (mg_send_chunk(conn, (const char*)hb, ERS_HEADER_SIZE) <= 0)
+        return 200;
+    guint64 seq = live_ring_start_seq(ring);
+    while (!g_atomic_int_get(&stopping)) {
+        gboolean evicted = FALSE;
+        LiveFrame* f     = live_ring_get(ring, seq, LIVE_WAIT_MS, &evicted);
+        if (evicted) {
+            seq = live_ring_start_seq(ring);
+            continue;
+        }
+        if (!f) {
+            if (!send_record(conn, g_get_real_time(), ERS_FLAG_HEARTBEAT, NULL, 0))
+                break;
+            continue;
+        }
+        gboolean sent = send_record(conn, f->ts_us, f->flags, f->data, f->size);
+        seq           = f->seq + 1;
+        live_frame_unref(f);
+        if (!sent)
+            break;
+    }
+    mg_send_chunk(conn, "", 0);
+    return 200;
+}
+
+gboolean api_start(void) {
+    const char* options[] = {"listening_ports", API_LISTEN, "num_threads", "16", "request_timeout_ms", "20000", NULL};
+    struct mg_callbacks callbacks;
+    memset(&callbacks, 0, sizeof callbacks);
+    mg_init_library(0);
+    ctx = mg_start(&callbacks, NULL, options);
+    if (!ctx) {
+        syslog(LOG_ERR, "Cannot start HTTP API on %s", API_LISTEN);
+        mg_exit_library();
+        return FALSE;
+    }
+    mg_set_request_handler(ctx, API_PREFIX "/status", h_status, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/recordings", h_recordings, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/ranges", h_ranges, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/segment", h_segment, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/live", h_live, NULL);
+    syslog(LOG_INFO, "HTTP API listening on %s", API_LISTEN);
+    return TRUE;
+}
+
+void api_stop(void) {
+    g_atomic_int_set(&stopping, 1);
+    if (ctx) {
+        mg_stop(ctx);
+        ctx = NULL;
+        mg_exit_library();
+    }
+}
