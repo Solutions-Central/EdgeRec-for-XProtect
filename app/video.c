@@ -87,57 +87,32 @@ static void account(const LiveFrame* f) {
     g_mutex_unlock(&stats_lock);
 }
 
-static gpointer capture_thread(gpointer data) {
-    (void)data;
-    TrackWriter* writer = track_writer(TRACK_VIDEO);
-    LiveRing* ring      = track_ring(TRACK_VIDEO);
-    while (g_atomic_int_get(&running)) {
-        GError* error     = NULL;
-        VdoBuffer* buffer = vdo_stream_get_buffer(stream, &error);
-        if (!buffer) {
-            if (g_error_matches(error, VDO_ERROR, VDO_ERROR_NO_DATA)) {
-                g_clear_error(&error);
-                continue;
-            }
-            if (g_atomic_int_get(&running)) {
-                syslog(LOG_ERR, "Video capture stopped: %s", error ? error->message : "unknown error");
-                g_atomic_int_set(&failed, 1);
-                g_main_loop_quit(main_loop);
-            }
-            g_clear_error(&error);
-            break;
-        }
-        LiveFrame* f = copy_frame(vdo_buffer_get_frame(buffer));
-        if (!vdo_stream_buffer_unref(stream, &buffer, &error))
-            g_clear_error(&error);
-        if (!f)
-            continue;
-        account(f);
-        writer_append(writer, f->ts_us, f->flags, f->data, f->size);
-        live_ring_push(ring, f);
-    }
-    return NULL;
-}
-
-gboolean video_start(const VideoConfig* cfg, GMainLoop* loop) {
+/* Creates and starts the stream. Only the capture thread touches `stream`. */
+static gboolean open_stream(gboolean log_failure) {
     GError* error = NULL;
-    config        = *cfg;
-    main_loop     = loop;
-
-    stream = create_stream(TRUE, &error);
-    if (!stream) {
-        syslog(LOG_WARNING,
-               "Video stream with rate settings refused (%s); using camera defaults",
-               error ? error->message : "unknown error");
+    VdoStream* s  = create_stream(TRUE, &error);
+    if (!s) {
+        if (log_failure)
+            syslog(LOG_WARNING,
+                   "Video stream with rate settings refused (%s); trying camera defaults",
+                   error ? error->message : "unknown error");
         g_clear_error(&error);
-        stream = create_stream(FALSE, &error);
+        s = create_stream(FALSE, &error);
     }
-    if (!stream) {
-        syslog(LOG_ERR, "Cannot create video stream: %s", error ? error->message : "unknown error");
+    if (!s) {
+        if (log_failure)
+            syslog(LOG_ERR, "Cannot create video stream (will retry): %s", error ? error->message : "unknown error");
         g_clear_error(&error);
         return FALSE;
     }
-    VdoMap* info = vdo_stream_get_info(stream, &error);
+    if (!vdo_stream_start(s, &error)) {
+        if (log_failure)
+            syslog(LOG_ERR, "Cannot start video stream (will retry): %s", error ? error->message : "unknown error");
+        g_clear_error(&error);
+        g_object_unref(s);
+        return FALSE;
+    }
+    VdoMap* info = vdo_stream_get_info(s, &error);
     g_mutex_lock(&stats_lock);
     stats.codec = ERS_CODEC_H264;
     if (info) {
@@ -151,14 +126,71 @@ gboolean video_start(const VideoConfig* cfg, GMainLoop* loop) {
     writer_set_format(track_writer(TRACK_VIDEO), stats.width, stats.height, stats.fps);
     syslog(LOG_INFO, "Video: H.264 %ux%u at %.2f fps, keyframe every %u frames", stats.width, stats.height, stats.fps, config.gop);
     g_mutex_unlock(&stats_lock);
+    stream = s;
+    return TRUE;
+}
 
-    if (!vdo_stream_start(stream, &error)) {
-        syslog(LOG_ERR, "Cannot start video stream: %s", error ? error->message : "unknown error");
-        g_clear_error(&error);
+static void close_stream(void) {
+    if (stream) {
         g_object_unref(stream);
         stream = NULL;
-        return FALSE;
     }
+}
+
+/* Sleeps up to ms, returning early when stopping. */
+static void nap(guint ms) {
+    for (guint waited = 0; waited < ms && g_atomic_int_get(&running); waited += 100)
+        g_usleep(100 * 1000);
+}
+
+/* The camera may stop its video input at any time (another client changing the capture mode, a rotation change,
+ * maintenance). Capture then reopens the stream instead of exiting, so storage and the API stay up. */
+static gpointer capture_thread(gpointer data) {
+    (void)data;
+    TrackWriter* writer = track_writer(TRACK_VIDEO);
+    LiveRing* ring      = track_ring(TRACK_VIDEO);
+    guint failures      = 0;
+    while (g_atomic_int_get(&running)) {
+        if (!stream) {
+            if (!open_stream(failures % 30 == 0)) {
+                failures++;
+                nap(failures < 5 ? 1000 : 2000);
+                continue;
+            }
+            if (failures)
+                syslog(LOG_INFO, "Video stream reopened after %u attempt(s)", failures);
+            failures = 0;
+        }
+        GError* error     = NULL;
+        VdoBuffer* buffer = vdo_stream_get_buffer(stream, &error);
+        if (!buffer) {
+            if (g_error_matches(error, VDO_ERROR, VDO_ERROR_NO_DATA)) {
+                g_clear_error(&error);
+                continue;
+            }
+            if (g_atomic_int_get(&running))
+                syslog(LOG_WARNING, "Video stream interrupted (%s); reopening", error ? error->message : "unknown error");
+            g_clear_error(&error);
+            close_stream();
+            nap(500);
+            continue;
+        }
+        LiveFrame* f = copy_frame(vdo_buffer_get_frame(buffer));
+        if (!vdo_stream_buffer_unref(stream, &buffer, &error))
+            g_clear_error(&error);
+        if (!f)
+            continue;
+        account(f);
+        writer_append(writer, f->ts_us, f->flags, f->data, f->size);
+        live_ring_push(ring, f);
+    }
+    close_stream();
+    return NULL;
+}
+
+gboolean video_start(const VideoConfig* cfg, GMainLoop* loop) {
+    config    = *cfg;
+    main_loop = loop;
     g_atomic_int_set(&running, 1);
     thread = g_thread_new("video", capture_thread, NULL);
     return TRUE;
@@ -169,10 +201,6 @@ void video_stop(void) {
     if (thread) {
         g_thread_join(thread);
         thread = NULL;
-    }
-    if (stream) {
-        g_object_unref(stream);
-        stream = NULL;
     }
 }
 
