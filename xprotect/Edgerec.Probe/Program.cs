@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using Edgerec.Client;
 using XpMetadata.Reading;
 using XpMetadata.Translation;
@@ -35,6 +36,14 @@ namespace Edgerec.Probe
             int colon = login.IndexOf(':');
             var credential = new NetworkCredential(login.Substring(0, colon), login.Substring(colon + 1));
             using var client = new EdgerecClient(new Uri("http://" + args[0] + "/"), credential);
+
+            int compareArg = Array.IndexOf(args, "--onvif-compare");
+            if (compareArg >= 0)
+            {
+                int seconds = compareArg + 1 < args.Length && int.TryParse(args[compareArg + 1], out int s) ? s : 60;
+                OnvifCompare(client, args[0], credential, seconds);
+                return 0;
+            }
 
             Section("status");
             EdgeStatus status = client.GetStatus();
@@ -137,6 +146,7 @@ namespace Edgerec.Probe
                 {
                     firstIsKey = r.IsKey;
                     firstTs = r.Micros;
+                    Console.WriteLine($"first frame after {sw.ElapsedMilliseconds} ms; it was captured {(EdgeTime.ToMicros(DateTime.UtcNow) - r.Micros) / 1000} ms ago");
                     Console.WriteLine($"first keyframe {r.Data.Length / 1024} KB, NAL units: {NalSummary(r.Data, live.Header.Codec == ErsHeader.CodecH265)}");
                 }
 
@@ -179,6 +189,81 @@ namespace Edgerec.Probe
             Console.WriteLine($"{docs} documents read, {translator.DocumentsRejected} rejected, {objects} objects");
             Check(docs > 0 && translator.DocumentsRejected == 0, "every Axis scene document translated");
             if (sample != null) Console.WriteLine(sample.Length > 900 ? sample.Substring(0, 900) + " ..." : sample);
+        }
+
+        /// <summary>
+        /// Records the camera's own ONVIF metadata (RTSP, as XProtect's Axis driver gets it) and edgerec's scene JSON
+        /// side by side, then prints the same objects in both forms so the coordinate conventions can be compared.
+        /// </summary>
+        private static void OnvifCompare(EdgerecClient client, string ip, NetworkCredential credential, int seconds)
+        {
+            var onvif = new List<string>();
+            var json = new List<(long Micros, string Doc)>();
+            using var cts = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+            var rtsp = new XpMetadata.Rtsp.RtspMetadataClient(
+                new Uri($"rtsp://{ip}/axis-media/media.amp?camera=1&video=0&audio=0&analytics=polygon"), credential.UserName, credential.Password);
+            var tRtsp = System.Threading.Tasks.Task.Run(() =>
+            {
+                try { rtsp.Run(doc => { lock (onvif) onvif.Add(doc); }, cts.Token); }
+                catch (Exception ex) when (!(ex is OutOfMemoryException)) { if (!cts.IsCancellationRequested) Console.WriteLine("rtsp: " + ex.Message); }
+            });
+            var tLive = System.Threading.Tasks.Task.Run(() =>
+            {
+                using LiveStream live = client.OpenLive(EdgeTrack.Scene);
+                using var stop = cts.Token.Register(live.Dispose);
+                try
+                {
+                    for (ErsRecord? r; !cts.IsCancellationRequested && (r = live.Next()) != null;)
+                        if (!r.IsHeartbeat) lock (json) json.Add((r.Micros, Encoding.UTF8.GetString(r.Data)));
+                }
+                catch (Exception) when (cts.IsCancellationRequested) { }
+            });
+            System.Threading.Tasks.Task.WaitAll(tRtsp, tLive);
+            Console.WriteLine($"captured {onvif.Count} ONVIF documents and {json.Count} JSON scene frames in {seconds} s");
+            Console.WriteLine("ONVIF documents with a Transformation element: " + onvif.Count(d => d.Contains("Transformation")));
+
+            // ONVIF objects: (time, id) -> box text and raw element.
+            var onvifBoxes = new List<(DateTime T, string Id, double L, double Tp, double R, double B)>();
+            foreach (string doc in onvif)
+            {
+                var x = System.Xml.Linq.XDocument.Parse(doc);
+                foreach (var frame in x.Descendants().Where(e => e.Name.LocalName == "Frame"))
+                {
+                    DateTime t = DateTime.Parse((string)frame.Attribute("UtcTime")!, null, System.Globalization.DateTimeStyles.AdjustToUniversal);
+                    foreach (var obj in frame.Elements().Where(e => e.Name.LocalName == "Object"))
+                    {
+                        var bb = obj.Descendants().FirstOrDefault(e => e.Name.LocalName == "BoundingBox");
+                        if (bb == null) continue;
+                        double A(string n) => double.Parse((string)bb.Attribute(n)!, System.Globalization.CultureInfo.InvariantCulture);
+                        onvifBoxes.Add((t, (string)obj.Attribute("ObjectId")!, A("left"), A("top"), A("right"), A("bottom")));
+                    }
+                }
+            }
+
+            string? sample = onvif.FirstOrDefault(d => d.Contains("BoundingBox"));
+            if (sample != null) Console.WriteLine("first ONVIF document with an object:\n" + (sample.Length > 1500 ? sample.Substring(0, 1500) + " ..." : sample));
+
+            int shown = 0;
+            foreach ((long micros, string doc) in json)
+            {
+                var root = (Dictionary<string, object?>)MiniJson.Parse(doc)!;
+                var frame = MiniJson.GetObject(root, "frame");
+                if (frame == null) continue;
+                DateTime t = EdgeTime.ToUtc(micros);
+                foreach (object? o in MiniJson.GetArray(frame, "observations") ?? new List<object?>())
+                {
+                    if (!(o is Dictionary<string, object?> ob) || MiniJson.GetObject(ob, "bounding_box") is not Dictionary<string, object?> b) continue;
+                    string id = MiniJson.GetString(ob, "track_id") ?? "?";
+                    var match = onvifBoxes.Where(v => v.Id == id).OrderBy(v => Math.Abs((v.T - t).TotalMilliseconds)).FirstOrDefault();
+                    if (match.Id == null || Math.Abs((match.T - t).TotalMilliseconds) > 150) continue;
+                    Console.WriteLine($"object {id} at {t:HH:mm:ss.fff} (ONVIF frame {(match.T - t).TotalMilliseconds:+0;-0} ms)");
+                    Console.WriteLine($"  JSON  (0..1, y down): left {MiniJson.GetNumber(b, "left"):0.000} top {MiniJson.GetNumber(b, "top"):0.000} right {MiniJson.GetNumber(b, "right"):0.000} bottom {MiniJson.GetNumber(b, "bottom"):0.000}");
+                    Console.WriteLine($"  ONVIF from camera  : left {match.L:0.000} top {match.Tp:0.000} right {match.R:0.000} bottom {match.B:0.000}");
+                    if (++shown >= 6) return;
+                }
+            }
+
+            if (shown == 0) Console.WriteLine("no object seen in both streams at the same moment; run again while something moves in view");
         }
 
         /// <summary>NAL unit types in an Annex-B access unit, e.g. "VPS SPS PPS IDR x3".</summary>

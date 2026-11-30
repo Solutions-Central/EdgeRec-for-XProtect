@@ -7,6 +7,7 @@
 
 #include "civetweb.h"
 #include "common.h"
+#include "config.h"
 #include "segstore.h"
 #include "tracks.h"
 #include "video.h"
@@ -18,6 +19,7 @@
 #define LIVE_WAIT_MS  2000
 #define MAX_LIST      50000u
 #define DEFAULT_GAP_US (1500 * 1000)
+#define KEYFRAME_WAIT_US (1500 * 1000)
 
 static struct mg_context* ctx = NULL;
 static gint stopping          = 0;
@@ -72,14 +74,17 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     g_string_append_printf(j, "{\"version\":\"%s\",\"now_us\":%" G_GINT64_FORMAT ",", EDGEREC_VERSION, g_get_real_time());
     g_string_append_printf(j,
                            "\"video\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
-                           "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT "},",
+                           "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT ","
+                           "\"recording\":%s,\"settings_refused\":%s},",
                            vs.codec == ERS_CODEC_H265 ? "h265" : "h264",
                            vs.width,
                            vs.height,
                            vs.fps,
                            vs.bitrate_bps,
                            vs.frames,
-                           vs.keyframes);
+                           vs.keyframes,
+                           vs.recording ? "true" : "false",
+                           vs.settings_refused ? "true" : "false");
     g_string_append_printf(j,
                            "\"storage\":{\"open\":%s,\"disk_total\":%" G_GUINT64_FORMAT ",\"disk_free\":%" G_GUINT64_FORMAT
                            ",\"deleted_segments\":%" G_GUINT64_FORMAT "},\"tracks\":{",
@@ -191,6 +196,103 @@ static int h_segment(struct mg_connection* conn, void* cbdata) {
     return 200;
 }
 
+static gchar* read_body(struct mg_connection* conn) {
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    long long len                    = ri->content_length;
+    if (len <= 0 || len > 65536)
+        return g_strdup("");
+    gchar* buf    = g_malloc0((gsize)len + 1);
+    long long got = 0;
+    while (got < len) {
+        int n = mg_read(conn, buf + got, (size_t)(len - got));
+        if (n <= 0)
+            break;
+        got += n;
+    }
+    buf[got] = '\0';
+    return buf;
+}
+
+static int send_config(struct mg_connection* conn, const VideoConfig* cfg, gboolean changed) {
+    VideoStats vs;
+    video_stats(&vs);
+    guint nw = 0, nh = 0;
+    video_native_resolution(&nw, &nh);
+    GString* j = g_string_new("{");
+    config_append_json(j, cfg);
+    g_string_append_printf(j, ",\"native\":\"%ux%u\",\"resolutions\":", nw, nh);
+    video_append_resolutions(j);
+    g_string_append_printf(j,
+                           ",\"changed\":%s,\"settings_refused\":%s}",
+                           changed ? "true" : "false",
+                           vs.settings_refused ? "true" : "false");
+    return send_json(conn, j);
+}
+
+/* GET config -> the recording stream settings and what the camera offers.
+ * POST config with form fields (or query parameters) -> changes the given settings, saved on the camera. */
+static int h_config(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    VideoConfig cfg;
+    video_get_config(&cfg);
+    if (g_strcmp0(ri->request_method, "GET") == 0)
+        return send_config(conn, &cfg, FALSE);
+    if (g_strcmp0(ri->request_method, "POST") != 0 && g_strcmp0(ri->request_method, "PUT") != 0)
+        return send_error(conn, 405, "use GET or POST");
+
+    gchar* body  = read_body(conn);
+    GString* err = g_string_new(NULL);
+    gboolean any = FALSE;
+    for (const gchar* const* k = config_keys; *k; k++) {
+        char val[64];
+        int n = mg_get_var(body, strlen(body), *k, val, sizeof val);
+        if (n <= 0 && ri->query_string)
+            n = mg_get_var(ri->query_string, strlen(ri->query_string), *k, val, sizeof val);
+        if (n > 0) {
+            any = TRUE;
+            config_set(&cfg, *k, val, err);
+        }
+    }
+    g_free(body);
+    if (!any)
+        g_string_append(err, "no settings given; ");
+    if (err->len == 0)
+        config_check(&cfg, err);
+    if (err->len == 0 && cfg.width && cfg.height) {
+        GString* offered = g_string_new(NULL);
+        video_append_resolutions(offered);
+        gchar want[32];
+        g_snprintf(want, sizeof want, "\"%ux%u\"", cfg.width, cfg.height);
+        if (!strstr(offered->str, want))
+            g_string_append_printf(err, "resolution %ux%u is not offered by this camera; ", cfg.width, cfg.height);
+        g_string_free(offered, TRUE);
+    }
+    if (err->len) {
+        int status = send_error(conn, 400, err->str);
+        g_string_free(err, TRUE);
+        return status;
+    }
+    g_string_free(err, TRUE);
+
+    gboolean changed = video_set_config(&cfg);
+    if (changed) {
+        config_save(&cfg);
+        GString* j = g_string_new(NULL);
+        config_append_json(j, &cfg);
+        syslog(LOG_INFO, "Stream settings changed: %s", j->str);
+        g_string_free(j, TRUE);
+    }
+    return send_config(conn, &cfg, changed);
+}
+
+/* POST keyframe -> asks the encoder for a keyframe now. */
+static int h_keyframe(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    video_force_keyframe();
+    return send_json(conn, g_string_new("{\"requested\":true}"));
+}
+
 static gboolean send_record(struct mg_connection* conn, gint64 ts_us, guint32 flags, const guint8* data, guint32 size) {
     guint8 rb[ERS_RECORD_SIZE];
     ers_encode_record(ts_us, size, flags, rb);
@@ -218,6 +320,14 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
     guint64 sent_records = 0;
     gint64 started       = g_get_monotonic_time();
     guint64 seq          = live_ring_start_seq(ring);
+    /* Video: ask the encoder for a fresh keyframe and start the client on it, so the picture comes up at once
+     * even with a long dynamic GOP. If it does not arrive quickly, fall back to the newest keyframe held. */
+    gboolean wait_key   = t == TRACK_VIDEO;
+    gint64 key_deadline = started + KEYFRAME_WAIT_US;
+    if (wait_key) {
+        seq = live_ring_next_seq(ring);
+        video_force_keyframe();
+    }
     while (!g_atomic_int_get(&stopping)) {
         gboolean evicted = FALSE;
         LiveFrame* f     = live_ring_get(ring, seq, LIVE_WAIT_MS, &evicted);
@@ -225,6 +335,17 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
             seq = live_ring_start_seq(ring);
             continue;
         }
+        if (f && wait_key && !(f->flags & ERS_FLAG_KEY)) {
+            seq = f->seq + 1;
+            live_frame_unref(f);
+            if (g_get_monotonic_time() > key_deadline) {
+                wait_key = FALSE;
+                seq      = live_ring_start_seq(ring);
+                syslog(LOG_WARNING, "Live video: no fresh keyframe in time; starting at the newest one held");
+            }
+            continue;
+        }
+        wait_key = FALSE;
         if (!f) {
             if (!send_record(conn, g_get_real_time(), ERS_FLAG_HEARTBEAT, NULL, 0))
                 break;
@@ -264,6 +385,8 @@ gboolean api_start(void) {
     mg_set_request_handler(ctx, API_PREFIX "/ranges", h_ranges, NULL);
     mg_set_request_handler(ctx, API_PREFIX "/segment", h_segment, NULL);
     mg_set_request_handler(ctx, API_PREFIX "/live", h_live, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/config", h_config, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/keyframe", h_keyframe, NULL);
     syslog(LOG_INFO, "HTTP API listening on %s", API_LISTEN);
     return TRUE;
 }

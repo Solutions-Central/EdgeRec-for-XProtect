@@ -72,10 +72,13 @@ namespace EdgerecDriver
 
         public static ImageSetting Find(string key) => All.FirstOrDefault(s => s.Key == key);
 
-        public static ICollection<ISetupField> BuildFields()
+        public static ICollection<ISetupField> BuildFields() => BuildFields(All);
+
+        /// <summary>XProtect setup fields for any list of settings (image or stream).</summary>
+        public static ICollection<ISetupField> BuildFields(IEnumerable<ImageSetting> settings)
         {
             var fields = new List<ISetupField>();
-            foreach (ImageSetting s in All)
+            foreach (ImageSetting s in settings)
             {
                 if (s.IsEnum)
                 {
@@ -118,13 +121,16 @@ namespace EdgerecDriver
         }
 
         /// <summary>Starting values for a newly added camera: what the camera has now, so adding it changes nothing.</summary>
-        public static Dictionary<string, string> InitialValues(IDictionary<string, string> cameraParams)
+        public static Dictionary<string, string> InitialValues(IDictionary<string, string> cameraParams) => InitialValues(All, cameraParams);
+
+        /// <summary>Starting values: the current value from source (keyed by Param) where valid, else the default.</summary>
+        public static Dictionary<string, string> InitialValues(IEnumerable<ImageSetting> settings, IDictionary<string, string> source)
         {
             var values = new Dictionary<string, string>();
-            foreach (ImageSetting s in All)
+            foreach (ImageSetting s in settings)
             {
                 string current = null;
-                if (cameraParams != null && cameraParams.TryGetValue(s.Param, out string v)) current = s.Normalize(v);
+                if (source != null && source.TryGetValue(s.Param, out string v)) current = s.Normalize(v);
                 values[s.Key] = current ?? s.Default;
             }
 
@@ -147,11 +153,13 @@ namespace EdgerecDriver
             return changes;
         }
 
-        private static ImageSetting Enum(string key, string param, string name, string def, string[] values, string[] labels) =>
+        internal static ImageSetting Enum(string key, string param, string name, string def, string[] values, string[] labels) =>
             new ImageSetting { Key = key, Param = param, Name = name, Default = def, Values = values, Labels = labels };
 
-        private static ImageSetting Number(string key, string param, string name, int def) =>
-            new ImageSetting { Key = key, Param = param, Name = name, Default = def.ToString(CultureInfo.InvariantCulture), Min = 0, Max = 100 };
+        internal static ImageSetting Number(string key, string param, string name, int def) => Number(key, param, name, def, 0, 100);
+
+        internal static ImageSetting Number(string key, string param, string name, int def, int min, int max) =>
+            new ImageSetting { Key = key, Param = param, Name = name, Default = def.ToString(CultureInfo.InvariantCulture), Min = min, Max = max };
 
         /// <summary>Stable reference id per setting (and per enum value), derived from its name.</summary>
         private static Guid RefId(string name)

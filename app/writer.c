@@ -171,6 +171,12 @@ out:
     g_mutex_unlock(&w->lock);
 }
 
+void writer_finish_segment(TrackWriter* w) {
+    g_mutex_lock(&w->lock);
+    close_locked(w);
+    g_mutex_unlock(&w->lock);
+}
+
 void writer_stats(TrackWriter* w, WriterStats* out) {
     g_mutex_lock(&w->lock);
     *out = w->st;

@@ -34,6 +34,9 @@ namespace EdgerecDriver
         /// <summary>The camera's ImageSource.I0 parameters as read on the last connect (kept after Close).</summary>
         public IDictionary<string, string> CameraImageParams { get; private set; }
 
+        /// <summary>edgerec's recording stream settings as read on the last connect (kept after Close).</summary>
+        public EdgeConfig StreamConfig { get; private set; }
+
         public EdgerecClient Client
         {
             get
@@ -86,6 +89,15 @@ namespace EdgerecDriver
                 Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read the camera's image settings: {0}", ex.Message);
             }
 
+            try
+            {
+                StreamConfig = client.GetConfig();
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read edgerec's stream settings: {0}", ex.Message);
+            }
+
             // Image settings are written to the camera only when XProtect reports a change (OnSettingsChanged).
             // Nothing is pushed on connect: right after a recording server restart the settings manager can answer
             // with field defaults instead of the stored values, which once rotated the camera to 0°.
@@ -104,10 +116,41 @@ namespace EdgerecDriver
                 .Where(s => string.Equals(s.DeviceId, camera, StringComparison.OrdinalIgnoreCase) && ImageSettings.Find(s.Key) != null)
                 .Select(s => new KeyValuePair<string, string>(s.Key, s.Value))
                 .ToList();
-            if (desired.Count == 0) return;
-            Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "XProtect sent {0} image setting(s): {1} (not an error)",
-                desired.Count, string.Join(", ", desired.Select(d => d.Key + "=" + d.Value)));
-            ApplyImageSettings(desired, "changed in XProtect");
+            if (desired.Count > 0)
+            {
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "XProtect sent {0} image setting(s): {1} (not an error)",
+                    desired.Count, string.Join(", ", desired.Select(d => d.Key + "=" + d.Value)));
+                ApplyImageSettings(desired, "changed in XProtect");
+            }
+
+            IReadOnlyList<ImageSetting> streamDefs = StreamSettings.For(StreamConfig);
+            var stream = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (StreamSetting s in e.Settings.OfType<StreamSetting>())
+            {
+                if (!string.Equals(s.DeviceId, camera, StringComparison.OrdinalIgnoreCase) || s.StreamId != Ids.VideoStream) continue;
+                ImageSetting def = streamDefs.FirstOrDefault(d => d.Key == s.Key);
+                string value = def?.Normalize(s.Value);
+                if (value != null) stream[def.Param] = value;
+            }
+
+            if (stream.Count > 0) ApplyStreamSettings(stream);
+        }
+
+        /// <summary>Sends stream/recording settings to edgerec, which applies them all or none and saves them on the camera.</summary>
+        private void ApplyStreamSettings(Dictionary<string, string> values)
+        {
+            string text = string.Join(", ", values.Select(v => v.Key + "=" + v.Value));
+            try
+            {
+                EdgeConfig result = Client.SetConfig(values);
+                StreamConfig = result;
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "stream settings sent to edgerec ({0}): {1} (not an error)",
+                    result.Changed ? "applied" : "already in effect", text);
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not apply stream settings {0}: {1}", text, ex.Message);
+            }
         }
 
         private void ApplyImageSettings(ICollection<KeyValuePair<string, string>> desired, string why)

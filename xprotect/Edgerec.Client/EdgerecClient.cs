@@ -35,6 +35,53 @@ namespace Edgerec.Client
         public string FirmwareVersion { get; set; } = string.Empty;
     }
 
+    /// <summary>edgerec's recording stream settings (API names, e.g. "codec" -> "h264") and what the camera offers.</summary>
+    public sealed class EdgeConfig
+    {
+        public Dictionary<string, string> Values { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
+
+        public List<string> Resolutions { get; } = new List<string>();
+
+        public string Native { get; set; } = string.Empty;
+
+        public bool Changed { get; set; }
+
+        public bool SettingsRefused { get; set; }
+
+        internal static EdgeConfig Parse(string json)
+        {
+            var root = MiniJson.Parse(json) as Dictionary<string, object?> ?? throw new FormatException("expected a JSON object");
+            var cfg = new EdgeConfig();
+            foreach (KeyValuePair<string, object?> kv in root)
+            {
+                switch (kv.Value)
+                {
+                    case string s when kv.Key == "native":
+                        cfg.Native = s;
+                        break;
+                    case string s:
+                        cfg.Values[kv.Key] = s;
+                        break;
+                    case double d:
+                        cfg.Values[kv.Key] = d.ToString("0.###", CultureInfo.InvariantCulture);
+                        break;
+                    case bool b when kv.Key == "changed":
+                        cfg.Changed = b;
+                        break;
+                    case bool b when kv.Key == "settings_refused":
+                        cfg.SettingsRefused = b;
+                        break;
+                    case List<object?> list when kv.Key == "resolutions":
+                        foreach (object? r in list)
+                            if (r is string rs) cfg.Resolutions.Add(rs);
+                        break;
+                }
+            }
+
+            return cfg;
+        }
+    }
+
     /// <summary>The camera refused the login.</summary>
     public sealed class EdgeAuthException : Exception
     {
@@ -118,6 +165,28 @@ namespace Edgerec.Client
                 SerialNumber = MiniJson.GetString(props, "SerialNumber") ?? string.Empty,
                 FirmwareVersion = MiniJson.GetString(props, "Version") ?? string.Empty,
             };
+        }
+
+        /// <summary>The recording stream settings edgerec runs with.</summary>
+        public EdgeConfig GetConfig()
+        {
+            using HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_api, "config")));
+            return EdgeConfig.Parse(response.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult());
+        }
+
+        /// <summary>
+        /// Changes recording stream settings (API names and values). edgerec applies them all or none, saves them on
+        /// the camera and reopens the stream only if something changed. Throws with edgerec's reason when refused.
+        /// </summary>
+        public EdgeConfig SetConfig(IDictionary<string, string> values)
+        {
+            using var content = new FormUrlEncodedContent(values);
+            using HttpResponseMessage response = _http.PostAsync(new Uri(_api, "config"), content).ConfigureAwait(false).GetAwaiter().GetResult();
+            string text = response.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+                throw new EdgeHttpException(response.StatusCode, "edgerec refused the settings: " + text.Trim());
+            Check(response);
+            return EdgeConfig.Parse(text);
         }
 
         /// <summary>VAPIX parameters of a group, e.g. "ImageSource.I0", keyed without the "root." prefix.</summary>

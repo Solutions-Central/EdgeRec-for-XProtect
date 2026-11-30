@@ -41,6 +41,15 @@ switch ($Action) {
     $json = $r | ConvertTo-Json -Depth 6
     if ($json.Length -gt 6000) { $json.Substring(0, 6000) + "`n..." } else { $json }
   }
+  'getfull' {
+    # Like get, without truncation.
+    Api GET $Address | ConvertTo-Json -Depth 8
+  }
+  'nomotion' {
+    # Address = camera id. Turns off the recording server's own motion detection for that camera.
+    Api PATCH "motionDetections/$Address" @{ enabled = $false } | Out-Null
+    "motion detection on camera $Address enabled = " + (Api GET "motionDetections/$Address").data.enabled
+  }
   'delete' {
     # Address = REST path, e.g. hardware/<id>
     Api DELETE $Address | Out-Null
@@ -55,7 +64,9 @@ switch ($Action) {
     foreach ($c in (& $ofHardware 'cameras')) {
       if (-not $c) { continue }
       Api PATCH "cameras/$($c.id)" @{ enabled = $true; edgeStorageEnabled = $true; edgeStoragePlaybackEnabled = $true; recordingEnabled = $false } | Out-Null
-      "camera   $($c.id)  $($c.displayName)"
+      # The camera's own analytics find people and vehicles; the recording server's motion detection would only cost CPU.
+      Api PATCH "motionDetections/$($c.id)" @{ enabled = $false } | Out-Null
+      "camera   $($c.id)  $($c.displayName)  (server motion detection off)"
     }
     foreach ($m in (& $ofHardware 'metadata')) {
       if (-not $m) { continue }

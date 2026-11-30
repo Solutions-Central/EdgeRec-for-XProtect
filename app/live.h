@@ -26,6 +26,10 @@ void live_frame_unref(LiveFrame* f);
 void live_ring_push(LiveRing* r, LiveFrame* f);
 /* Where a new client should start: the newest keyframe still held, else the next frame. */
 guint64 live_ring_start_seq(LiveRing* r);
+/* The seq the next pushed frame will get. */
+guint64 live_ring_next_seq(LiveRing* r);
+/* The newest keyframe held at or before ts_us (else the oldest keyframe held, else the next seq). */
+guint64 live_ring_key_at_or_before(LiveRing* r, gint64 ts_us);
 /* Frame seq (new reference), waiting up to timeout_ms for it. NULL on timeout or when it was
  * already overwritten (then *evicted is TRUE and the client should restart from live_ring_start_seq). */
 LiveFrame* live_ring_get(LiveRing* r, guint64 seq, gint timeout_ms, gboolean* evicted);

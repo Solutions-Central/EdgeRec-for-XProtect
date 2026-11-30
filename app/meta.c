@@ -11,6 +11,7 @@
 
 #include "common.h"
 #include "tracks.h"
+#include "video.h"
 
 typedef struct {
     guint track;
@@ -34,6 +35,22 @@ static void on_connection_error(const mdb_error_t* error, void* user_data) {
     syslog(LOG_ERR, "Message broker connection error: %s", error->message);
 }
 
+/* Which trigger kinds a scene frame contains, from the observations' class types. */
+static guint detected_kinds(const gchar* json, gsize len) {
+    static const gchar* const people[]   = {"\"type\":\"Human\"", "\"type\":\"Face\""};
+    static const gchar* const vehicles[] = {"\"type\":\"Car\"", "\"type\":\"Bus\"", "\"type\":\"Truck\"",
+                                            "\"type\":\"Vehicle\"", "\"type\":\"Bike\"", "\"type\":\"Bicycle\"",
+                                            "\"type\":\"Motorcycle\"", "\"type\":\"LicensePlate\""};
+    guint kinds = 0;
+    for (gsize i = 0; i < G_N_ELEMENTS(people) && !(kinds & TRIGGER_PEOPLE); i++)
+        if (g_strstr_len(json, (gssize)len, people[i]))
+            kinds |= TRIGGER_PEOPLE;
+    for (gsize i = 0; i < G_N_ELEMENTS(vehicles) && !(kinds & TRIGGER_VEHICLES); i++)
+        if (g_strstr_len(json, (gssize)len, vehicles[i]))
+            kinds |= TRIGGER_VEHICLES;
+    return kinds;
+}
+
 static void on_message(const mdb_message_t* message, void* user_data) {
     const MetaSub* sub                  = user_data;
     const struct timespec* ts           = mdb_message_get_timestamp(message);
@@ -44,6 +61,12 @@ static void on_message(const mdb_message_t* message, void* user_data) {
     gint64 mono_us = (gint64)ts->tv_sec * G_USEC_PER_SEC + ts->tv_nsec / 1000;
     gint64 utc_us  = mono_us + (g_get_real_time() - g_get_monotonic_time());
     guint32 size   = (guint32)payload->size;
+
+    if (sub->track == TRACK_SCENE) {
+        guint kinds = detected_kinds((const gchar*)payload->data, payload->size);
+        if (kinds)
+            video_note_detection(utc_us, kinds);
+    }
 
     writer_append(track_writer(sub->track), utc_us, ERS_FLAG_KEY, payload->data, size);
     LiveFrame* f = live_frame_new(utc_us, ERS_FLAG_KEY, size);

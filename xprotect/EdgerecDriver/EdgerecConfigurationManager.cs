@@ -46,7 +46,8 @@ namespace EdgerecDriver
 
         protected override IDictionary<string, string> BuildHardwareSettings() => new Dictionary<string, string>();
 
-        protected override ICollection<ISetupField> BuildFields() => ImageSettings.BuildFields();
+        protected override ICollection<ISetupField> BuildFields() =>
+            ImageSettings.BuildFields(ImageSettings.All.Concat(StreamSettings.For(Container.ConnectionManager.StreamConfig)));
 
         protected override ICollection<EventDefinition> BuildHardwareEvents() => new List<EventDefinition>();
 
@@ -81,7 +82,9 @@ namespace EdgerecDriver
                         {
                             DisplayName = "Edge recording",
                             ReferenceId = Ids.VideoStream.ToString(),
-                            Settings = new Dictionary<string, string>(),
+                            // Starts from what edgerec runs with, so adding the camera changes nothing on it.
+                            Settings = ImageSettings.InitialValues(
+                                StreamSettings.For(Container.ConnectionManager.StreamConfig), Container.ConnectionManager.StreamConfig?.Values),
                             RemotePlaybackSupport = true,
                         },
                     },

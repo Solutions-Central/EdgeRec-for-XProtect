@@ -52,7 +52,34 @@ Served through the camera's web server with the camera's own authentication (adm
 | `recordings` | `from`, `to` (µs, optional) | JSON `segments: [[start_us, end_us, bytes], ...]`, max 50 000 |
 | `ranges` | `from`, `to`, `gap_ms` (default 1500) | JSON `ranges: [[start_us, end_us], ...]`: continuous recorded spans |
 | `segment` | `start` (exact segment start) or `at` (any time) | the segment file |
-| `live` | | chunked stream: header (start 0), then records as they arrive; video starts at the newest keyframe; a heartbeat record every 2 s while idle |
+| `live` | | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); a heartbeat record every 2 s while idle |
+| `config` | GET | JSON: the recording stream settings below, plus `native`, `resolutions` (what the camera offers), `settings_refused` |
+| `config` | POST form fields | changes any of the settings below; all or none are applied, saved on the camera; the stream reopens only for encoder changes; 400 with the reason when refused |
+| `keyframe` | POST | asks the encoder for a keyframe now |
+
+### Recording stream settings (`config`)
+
+| Name | Values | Default |
+|------|--------|---------|
+| `codec` | `h264`, `h265` | `h264` |
+| `resolution` | `native` or one of `resolutions`, e.g. `1920x1440` | `native` |
+| `fps` | 1–60 | 15 |
+| `zipstream` | `off`, `low`, `medium`, `high`, `higher`, `extreme` | `high` |
+| `gop_mode` | `fixed`, `dynamic` | `dynamic` |
+| `gop_length` | 1–1023 frames (lower limit when dynamic) | 30 |
+| `max_gop` | 1–1023 frames, ≥ `gop_length` | 150 |
+| `bitrate_control` | `vbr`, `mbr`, `abr` | `vbr` |
+| `bitrate_kbps` | 0–100000 (required for `mbr`/`abr`) | 0 |
+| `compression` | 0–100 | 30 |
+| `h264_profile` | `baseline`, `main`, `high` | `main` |
+| `recording_mode` | `continuous`, `objects` (only while trigger objects are in view) | `continuous` |
+| `trigger_objects` | `people`, `vehicles`, `both` | `both` |
+| `pre_buffer_s` | 0–30 | 3 |
+| `post_buffer_s` | 0–120 | 5 |
+
+In `objects` mode the camera's scene analytics drive recording: video is written from `pre_buffer_s` before the
+first detection (taken from the live buffer, starting at a keyframe) until `post_buffer_s` after the last one.
+Metadata tracks are always recorded.
 
 ## Retention
 

@@ -23,6 +23,8 @@ void writer_set_format(TrackWriter* w, guint32 codec, guint width, guint height,
 /* Storage off closes and commits the current segment. */
 void writer_set_storage(TrackWriter* w, gboolean on);
 void writer_append(TrackWriter* w, gint64 ts_us, guint32 flags, const guint8* data, guint32 size);
+/* Closes and commits the current segment (recording paused); the next keyframe starts a new one. */
+void writer_finish_segment(TrackWriter* w);
 /* Segment-format header for this track (used for live streams with start_us = 0). */
 void writer_header(TrackWriter* w, gint64 start_us, guint8* out);
 void writer_stats(TrackWriter* w, WriterStats* out);

@@ -1,10 +1,23 @@
-/* Video capture: one H.264 stream from VDO into the video track writer and live ring. */
+/* Video capture: one stream from VDO into the video track writer and live ring. */
 #ifndef EDGEREC_VIDEO_H
 #define EDGEREC_VIDEO_H
 
 #include <glib.h>
 
+#define TRIGGER_PEOPLE   0x1u
+#define TRIGGER_VEHICLES 0x2u
+
+/* What gets recorded. Changing it does not restart the encoder. */
 typedef struct {
+    gboolean objects_only; /* FALSE: continuous; TRUE: only while the trigger objects are in view */
+    guint trigger_mask;    /* TRIGGER_PEOPLE | TRIGGER_VEHICLES */
+    guint pre_s;           /* seconds kept before the first detection */
+    guint post_s;          /* seconds kept after the last detection */
+} RecordPolicy;
+
+/* The recording stream settings. See config.c for defaults and the API names. */
+typedef struct {
+    RecordPolicy rec;
     guint width;  /* 0 = the camera's full resolution in its native aspect ratio */
     guint height;
     gdouble fps;
@@ -12,7 +25,11 @@ typedef struct {
     guint gop;          /* frames between keyframes (base length when the GOP is dynamic) */
     guint zip_strength; /* Zipstream: 0 off, 10 low, 20 medium, 30 high, 40 higher, 50 extreme */
     gboolean dynamic_gop;
-    guint max_gop; /* upper limit for a dynamic GOP, in frames */
+    guint max_gop;      /* upper limit for a dynamic GOP, in frames */
+    guint rc_mode;      /* VdoRateControlMode: 1 VBR, 2 MBR, 3 ABR */
+    guint bitrate_kbps; /* MBR: maximum, ABR: target; 0 = none */
+    guint compression;  /* Axis compression 0..100 */
+    guint h264_profile; /* VdoH264Profile: 0 baseline, 1 main, 2 high */
 } VideoConfig;
 
 typedef struct {
@@ -23,12 +40,26 @@ typedef struct {
     guint32 bitrate_bps;
     guint64 frames;
     guint64 keyframes;
+    gboolean settings_refused; /* the camera refused the configured settings; running on its defaults */
+    gboolean recording;        /* video is being written now (always, in continuous mode) */
 } VideoStats;
 
-/* Starts capture. If the capture thread later fails it quits loop (the app is then respawned). */
+/* Starts capture. Stream problems are retried; the app keeps running. */
 gboolean video_start(const VideoConfig* cfg, GMainLoop* loop);
 void video_stop(void);
 gboolean video_failed(void);
 void video_stats(VideoStats* out);
+
+void video_get_config(VideoConfig* out);
+/* Applies new settings (the stream is reopened). Returns TRUE if anything changed. */
+gboolean video_set_config(const VideoConfig* cfg);
+/* Asks the encoder for a keyframe as soon as possible. */
+void video_force_keyframe(void);
+/* The scene analytics saw objects of these kinds (TRIGGER_*) at this time. Drives objects-only recording. */
+void video_note_detection(gint64 utc_us, guint kinds);
+
+gboolean video_native_resolution(guint* width, guint* height);
+/* Appends a JSON array of the resolutions the camera offers, e.g. ["2592x1944",...]. */
+void video_append_resolutions(GString* json);
 
 #endif

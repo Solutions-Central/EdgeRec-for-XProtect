@@ -8,6 +8,7 @@
 
 #include "api.h"
 #include "common.h"
+#include "config.h"
 #include "meta.h"
 #include "segstore.h"
 #include "tracks.h"
@@ -173,17 +174,9 @@ int main(void) {
     g_unix_signal_add(SIGINT, on_signal, NULL);
 
     tracks_init();
-    /* Full native resolution, H.265, 15 fps, Zipstream high, dynamic GOP up to 10 s. */
-    VideoConfig vcfg = {
-        .width        = 0,
-        .height       = 0,
-        .fps          = 15.0,
-        .h265         = TRUE,
-        .gop          = 30,
-        .zip_strength = 30,
-        .dynamic_gop  = TRUE,
-        .max_gop      = 150,
-    };
+    /* Stream settings as last set (from XProtect via the driver), else the defaults in config.c. */
+    VideoConfig vcfg;
+    config_load(&vcfg);
     if (!video_start(&vcfg, loop)) {
         tracks_free();
         return EXIT_FAILURE;

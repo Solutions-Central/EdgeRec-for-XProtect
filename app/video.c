@@ -11,11 +11,14 @@
 #include "vdo-stream.h"
 #include "vdo-types.h"
 
-static VdoStream* stream    = NULL;
+static VdoStream* stream    = NULL; /* owned by the capture thread */
 static GThread* thread      = NULL;
 static gint running         = 0;
 static gint failed          = 0;
+static gint want_reopen     = 0; /* settings changed: capture thread reopens the stream */
+static gint want_keyframe   = 0; /* a live client wants a keyframe now */
 static GMainLoop* main_loop = NULL;
+static GMutex config_lock;
 static VideoConfig config;
 
 static GMutex stats_lock;
@@ -51,10 +54,32 @@ static gboolean native_resolution(guint* width, guint* height) {
     return found;
 }
 
-static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
+gboolean video_native_resolution(guint* width, guint* height) {
+    return native_resolution(width, height);
+}
+
+void video_append_resolutions(GString* json) {
+    GError* error  = NULL;
+    VdoChannel* ch = vdo_channel_get(1, &error);
+    g_string_append_c(json, '[');
+    if (ch) {
+        VdoMap* filter = vdo_map_new();
+        vdo_map_set_string(filter, "select", "all");
+        VdoResolutionSet* set = vdo_channel_get_resolutions(ch, filter, &error);
+        for (gsize i = 0; set && i < set->count; i++)
+            g_string_append_printf(json, "%s\"%ux%u\"", i ? "," : "", set->resolutions[i].width, set->resolutions[i].height);
+        g_free(set);
+        g_object_unref(filter);
+        g_object_unref(ch);
+    }
+    g_clear_error(&error);
+    g_string_append_c(json, ']');
+}
+
+static VdoStream* create_stream(const VideoConfig* cfg, gboolean with_rate_settings, GError** error) {
     VdoMap* settings = vdo_map_new();
-    vdo_map_set_uint32(settings, "format", config.h265 ? VDO_FORMAT_H265 : VDO_FORMAT_H264);
-    guint width = config.width, height = config.height;
+    vdo_map_set_uint32(settings, "format", cfg->h265 ? VDO_FORMAT_H265 : VDO_FORMAT_H264);
+    guint width = cfg->width, height = cfg->height;
     if ((width == 0 || height == 0) && !native_resolution(&width, &height))
         width = height = 0; /* let the camera pick its default */
     if (width > 0 && height > 0) {
@@ -62,17 +87,119 @@ static VdoStream* create_stream(gboolean with_rate_settings, GError** error) {
         vdo_map_set_pair32u(settings, "resolution", resolution);
     }
     if (with_rate_settings) {
-        vdo_map_set_double(settings, "framerate", config.fps);
-        vdo_map_set_uint32(settings, "gop_length", config.gop);
-        vdo_map_set_uint32(settings, "zip.strength", config.zip_strength);
+        vdo_map_set_double(settings, "framerate", cfg->fps);
+        vdo_map_set_uint32(settings, "gop_length", cfg->gop);
+        vdo_map_set_uint32(settings, "zip.strength", cfg->zip_strength);
         vdo_map_set_uint32(settings, "zip.fps_mode", 0); /* keep the frame rate fixed */
-        vdo_map_set_uint32(settings, "zip.gop_mode", config.dynamic_gop ? 1 : 0);
-        if (config.dynamic_gop)
-            vdo_map_set_uint32(settings, "zip.max_gop_length", config.max_gop);
+        vdo_map_set_uint32(settings, "zip.gop_mode", cfg->dynamic_gop ? 1 : 0);
+        if (cfg->dynamic_gop)
+            vdo_map_set_uint32(settings, "zip.max_gop_length", cfg->max_gop);
+        vdo_map_set_uint32(settings, "rc.mode", cfg->rc_mode);
+        if (cfg->rc_mode == VDO_RATE_CONTROL_MODE_MBR && cfg->bitrate_kbps)
+            vdo_map_set_uint32(settings, "bitrate", cfg->bitrate_kbps * 1000u);
+        if (cfg->rc_mode == VDO_RATE_CONTROL_MODE_ABR && cfg->bitrate_kbps)
+            vdo_map_set_uint32(settings, "abr.target_bitrate", cfg->bitrate_kbps * 1000u);
+        vdo_map_set_uint32(settings, "compression", cfg->compression);
+        if (!cfg->h265)
+            vdo_map_set_uint32(settings, "h264.profile", cfg->h264_profile);
     }
     VdoStream* s = vdo_stream_new(settings, NULL, error);
     g_object_unref(settings);
     return s;
+}
+
+void video_get_config(VideoConfig* out) {
+    g_mutex_lock(&config_lock);
+    *out = config;
+    g_mutex_unlock(&config_lock);
+}
+
+gboolean video_set_config(const VideoConfig* cfg) {
+    g_mutex_lock(&config_lock);
+    VideoConfig a = config, b = *cfg;
+    gboolean changed = memcmp(&a, &b, sizeof a) != 0;
+    memset(&a.rec, 0, sizeof a.rec);
+    memset(&b.rec, 0, sizeof b.rec);
+    gboolean encoder_changed = memcmp(&a, &b, sizeof a) != 0; /* the recording policy does not need a new stream */
+    config                   = *cfg;
+    g_mutex_unlock(&config_lock);
+    if (encoder_changed)
+        g_atomic_int_set(&want_reopen, 1);
+    return changed;
+}
+
+void video_force_keyframe(void) {
+    g_atomic_int_set(&want_keyframe, 1);
+}
+
+/* Latest detection time per kind, for objects-only recording. */
+static GMutex trigger_lock;
+static gint64 last_people_us   = 0;
+static gint64 last_vehicles_us = 0;
+
+void video_note_detection(gint64 utc_us, guint kinds) {
+    g_mutex_lock(&trigger_lock);
+    if ((kinds & TRIGGER_PEOPLE) && utc_us > last_people_us)
+        last_people_us = utc_us;
+    if ((kinds & TRIGGER_VEHICLES) && utc_us > last_vehicles_us)
+        last_vehicles_us = utc_us;
+    g_mutex_unlock(&trigger_lock);
+}
+
+static gint64 last_detection(guint mask) {
+    gint64 t = 0;
+    g_mutex_lock(&trigger_lock);
+    if (mask & TRIGGER_PEOPLE)
+        t = MAX(t, last_people_us);
+    if (mask & TRIGGER_VEHICLES)
+        t = MAX(t, last_vehicles_us);
+    g_mutex_unlock(&trigger_lock);
+    return t;
+}
+
+/* Objects-only recording state, used by the capture thread only. */
+static gboolean recording_active = TRUE;
+static gint64 last_written_us    = 0;
+
+static void write_frame(TrackWriter* writer, const LiveFrame* f) {
+    if (f->ts_us <= last_written_us)
+        return; /* already written (overlapping pre-buffer) */
+    writer_append(writer, f->ts_us, f->flags, f->data, f->size);
+    last_written_us = f->ts_us;
+}
+
+/* Decides whether frame f is recorded. On the first detection, writes the pre-buffer from the live ring. */
+static void record_frame(TrackWriter* writer, LiveRing* ring, const LiveFrame* f) {
+    VideoConfig cfg;
+    video_get_config(&cfg);
+    gboolean active = TRUE;
+    if (cfg.rec.objects_only) {
+        gint64 last = last_detection(cfg.rec.trigger_mask);
+        active      = last > 0 && f->ts_us - last <= (gint64)cfg.rec.post_s * G_USEC_PER_SEC;
+    }
+    if (active && !recording_active) {
+        gint64 from = f->ts_us - (gint64)cfg.rec.pre_s * G_USEC_PER_SEC;
+        guint64 seq = live_ring_key_at_or_before(ring, from);
+        guint64 end = live_ring_next_seq(ring);
+        for (; seq < end; seq++) {
+            gboolean evicted = FALSE;
+            LiveFrame* old   = live_ring_get(ring, seq, 0, &evicted);
+            if (!old)
+                continue;
+            write_frame(writer, old);
+            live_frame_unref(old);
+        }
+        syslog(LOG_INFO, "Objects in view: recording (with %u s before)", cfg.rec.pre_s);
+    } else if (!active && recording_active) {
+        writer_finish_segment(writer);
+        syslog(LOG_INFO, "No objects for %u s: recording paused", cfg.rec.post_s);
+    }
+    recording_active = active;
+    if (active)
+        write_frame(writer, f);
+    g_mutex_lock(&stats_lock);
+    stats.recording = active;
+    g_mutex_unlock(&stats_lock);
 }
 
 /* Copies a whole encoded frame. Streams are opened without "frame.chunks", so buffers are contiguous; a sparse
@@ -137,14 +264,19 @@ static void account(const LiveFrame* f) {
 /* Creates and starts the stream. Only the capture thread touches `stream`. */
 static gboolean open_stream(gboolean log_failure) {
     GError* error = NULL;
-    VdoStream* s  = create_stream(TRUE, &error);
+    VideoConfig config;
+    video_get_config(&config);
+    VdoStream* s = create_stream(&config, TRUE, &error);
+    g_mutex_lock(&stats_lock);
+    stats.settings_refused = s == NULL;
+    g_mutex_unlock(&stats_lock);
     if (!s) {
         if (log_failure)
             syslog(LOG_WARNING,
-                   "Video stream with rate settings refused (%s); trying camera defaults",
+                   "Video stream with these settings refused (%s); trying camera defaults",
                    error ? error->message : "unknown error");
         g_clear_error(&error);
-        s = create_stream(FALSE, &error);
+        s = create_stream(&config, FALSE, &error);
     }
     if (!s) {
         if (log_failure)
@@ -216,7 +348,12 @@ static gpointer capture_thread(gpointer data) {
     LiveRing* ring      = track_ring(TRACK_VIDEO);
     guint failures      = 0;
     while (g_atomic_int_get(&running)) {
+        if (stream && g_atomic_int_compare_and_exchange(&want_reopen, 1, 0)) {
+            syslog(LOG_INFO, "Stream settings changed; reopening the video stream");
+            close_stream();
+        }
         if (!stream) {
+            g_atomic_int_set(&want_reopen, 0);
             if (!open_stream(failures % 30 == 0)) {
                 failures++;
                 nap(failures < 5 ? 1000 : 2000);
@@ -226,7 +363,11 @@ static gpointer capture_thread(gpointer data) {
                 syslog(LOG_INFO, "Video stream reopened after %u attempt(s)", failures);
             failures = 0;
         }
-        GError* error     = NULL;
+        GError* error = NULL;
+        if (g_atomic_int_compare_and_exchange(&want_keyframe, 1, 0) && !vdo_stream_force_key_frame(stream, &error)) {
+            syslog(LOG_WARNING, "Keyframe request refused: %s", error ? error->message : "unknown error");
+            g_clear_error(&error);
+        }
         VdoBuffer* buffer = vdo_stream_get_buffer(stream, &error);
         if (!buffer) {
             if (g_error_matches(error, VDO_ERROR, VDO_ERROR_NO_DATA)) {
@@ -246,7 +387,7 @@ static gpointer capture_thread(gpointer data) {
         if (!f)
             continue;
         account(f);
-        writer_append(writer, f->ts_us, f->flags, f->data, f->size);
+        record_frame(writer, ring, f);
         live_ring_push(ring, f);
     }
     close_stream();
@@ -254,7 +395,9 @@ static gpointer capture_thread(gpointer data) {
 }
 
 gboolean video_start(const VideoConfig* cfg, GMainLoop* loop) {
-    config    = *cfg;
+    g_mutex_lock(&config_lock);
+    config = *cfg;
+    g_mutex_unlock(&config_lock);
     main_loop = loop;
     g_atomic_int_set(&running, 1);
     thread = g_thread_new("video", capture_thread, NULL);

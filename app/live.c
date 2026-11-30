@@ -63,6 +63,35 @@ void live_ring_push(LiveRing* r, LiveFrame* f) {
     live_frame_unref(old);
 }
 
+guint64 live_ring_next_seq(LiveRing* r) {
+    g_mutex_lock(&r->lock);
+    guint64 s = r->next;
+    g_mutex_unlock(&r->lock);
+    return s;
+}
+
+guint64 live_ring_key_at_or_before(LiveRing* r, gint64 ts_us) {
+    g_mutex_lock(&r->lock);
+    guint64 result     = r->next;
+    guint64 oldest_key = G_MAXUINT64;
+    guint64 first      = r->next > r->cap ? r->next - r->cap : 0;
+    for (guint64 s = r->next; s > first; s--) {
+        LiveFrame* f = r->slots[(s - 1) % r->cap];
+        if (!f || f->seq != s - 1 || !(f->flags & ERS_FLAG_KEY))
+            continue;
+        oldest_key = s - 1;
+        if (f->ts_us <= ts_us) {
+            result     = s - 1;
+            oldest_key = G_MAXUINT64;
+            break;
+        }
+    }
+    if (oldest_key != G_MAXUINT64)
+        result = oldest_key; /* every keyframe held is newer: start at the oldest */
+    g_mutex_unlock(&r->lock);
+    return result;
+}
+
 guint64 live_ring_start_seq(LiveRing* r) {
     g_mutex_lock(&r->lock);
     guint64 s = r->next;
