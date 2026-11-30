@@ -189,7 +189,10 @@ static void record_frame(TrackWriter* writer, LiveRing* ring, const LiveFrame* f
             write_frame(writer, old);
             live_frame_unref(old);
         }
-        syslog(LOG_INFO, "Objects in view: recording (with %u s before)", cfg.rec.pre_s);
+        if (cfg.rec.objects_only)
+            syslog(LOG_INFO, "Objects in view: recording (with %u s before)", cfg.rec.pre_s);
+        else
+            syslog(LOG_INFO, "Continuous recording resumed");
     } else if (!active && recording_active) {
         writer_finish_segment(writer);
         syslog(LOG_INFO, "No objects for %u s: recording paused", cfg.rec.post_s);

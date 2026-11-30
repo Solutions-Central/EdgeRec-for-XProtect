@@ -13,9 +13,10 @@
 
 const gchar* const config_keys[] = {"codec", "resolution", "fps", "zipstream", "gop_mode", "gop_length", "max_gop",
                                     "bitrate_control", "bitrate_kbps", "compression", "h264_profile",
-                                    "recording_mode", "trigger_objects", "pre_buffer_s", "post_buffer_s", NULL};
+                                    "recording", "pre_buffer_s", "post_buffer_s", NULL};
 
-static const gchar* const trigger_names[] = {"none", "people", "vehicles", "both"}; /* index = TRIGGER_* mask */
+/* "recording": index = TRIGGER_* mask when objects-only, 0 = continuous. */
+static const gchar* const recording_names[] = {"continuous", "people", "vehicles", "people_vehicles"};
 
 static const gchar* const zip_names[] = {"off", "low", "medium", "high", "higher", "extreme"};
 static const gchar* const rc_names[]  = {"cbr", "vbr", "mbr", "abr"}; /* index = VdoRateControlMode */
@@ -35,7 +36,7 @@ void config_defaults(VideoConfig* cfg) {
     cfg->bitrate_kbps = 0;
     cfg->compression  = 30;
     cfg->h264_profile = 1; /* main */
-    cfg->rec.objects_only = FALSE;
+    cfg->rec.objects_only = TRUE; /* record people and vehicles */
     cfg->rec.trigger_mask = TRIGGER_PEOPLE | TRIGGER_VEHICLES;
     cfg->rec.pre_s        = 3;
     cfg->rec.post_s       = 5;
@@ -118,17 +119,12 @@ gboolean config_set(VideoConfig* cfg, const gchar* key, const gchar* value, GStr
         if ((i = index_of(profile_names, G_N_ELEMENTS(profile_names), value)) < 0)
             goto bad;
         cfg->h264_profile = (guint)i;
-    } else if (g_strcmp0(key, "recording_mode") == 0) {
-        if (g_ascii_strcasecmp(value, "continuous") == 0)
-            cfg->rec.objects_only = FALSE;
-        else if (g_ascii_strcasecmp(value, "objects") == 0)
-            cfg->rec.objects_only = TRUE;
-        else
+    } else if (g_strcmp0(key, "recording") == 0) {
+        if ((i = index_of(recording_names, G_N_ELEMENTS(recording_names), value)) < 0)
             goto bad;
-    } else if (g_strcmp0(key, "trigger_objects") == 0) {
-        if ((i = index_of(trigger_names, G_N_ELEMENTS(trigger_names), value)) < 1)
-            goto bad;
-        cfg->rec.trigger_mask = (guint)i;
+        cfg->rec.objects_only = i != 0;
+        if (i != 0)
+            cfg->rec.trigger_mask = (guint)i;
     } else if (g_strcmp0(key, "pre_buffer_s") == 0) {
         if (!parse_uint(value, 0, 30, &cfg->rec.pre_s))
             goto bad;
@@ -179,9 +175,8 @@ void config_append_json(GString* j, const VideoConfig* cfg) {
                            cfg->compression,
                            profile_names[MIN(cfg->h264_profile, 2u)]);
     g_string_append_printf(j,
-                           ",\"recording_mode\":\"%s\",\"trigger_objects\":\"%s\",\"pre_buffer_s\":%u,\"post_buffer_s\":%u",
-                           cfg->rec.objects_only ? "objects" : "continuous",
-                           trigger_names[MIN(cfg->rec.trigger_mask, 3u)],
+                           ",\"recording\":\"%s\",\"pre_buffer_s\":%u,\"post_buffer_s\":%u",
+                           recording_names[cfg->rec.objects_only ? MIN(cfg->rec.trigger_mask, 3u) : 0u],
                            cfg->rec.pre_s,
                            cfg->rec.post_s);
 }

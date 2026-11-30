@@ -19,6 +19,7 @@ namespace EdgerecDriver
     {
         private readonly object _lock = new object();
         private readonly Dictionary<Guid, Session> _sessions = new Dictionary<Guid, Session>();
+        private readonly HashSet<SequenceType> _sequenceTypesSeen = new HashSet<SequenceType>();
 
         public EdgerecPlaybackManager(EdgerecContainer container)
             : base(container)
@@ -57,8 +58,17 @@ namespace EdgerecDriver
         {
             Session s = Get(playbackId);
             long t = EdgeTime.ToMicros(dateTime);
-            IReadOnlyList<TimeRange> ranges = Container.ConnectionManager.Client.GetRanges(
-                s.Navigator.Track, EdgeTime.Minus(t, maxTimeBefore), EdgeTime.Plus(t, maxTimeAfter), s.Navigator.Track == EdgeTrack.Video ? 1500 : 3000);
+            long from = EdgeTime.Minus(t, maxTimeBefore), to = EdgeTime.Plus(t, maxTimeAfter);
+            lock (_lock)
+            {
+                if (_sequenceTypesSeen.Add(sequenceType))
+                    Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "XProtect asked for {0} sequences (first time; not an error)", sequenceType);
+            }
+
+            // Motion = when the camera's analytics saw people or vehicles (the server's own motion detection is off).
+            IReadOnlyList<TimeRange> ranges = sequenceType == SequenceType.Motion && s.Navigator.Track == EdgeTrack.Video
+                ? Container.ConnectionManager.Client.GetActivity(from, to)
+                : Container.ConnectionManager.Client.GetRanges(s.Navigator.Track, from, to, s.Navigator.Track == EdgeTrack.Video ? 1500 : 3000);
 
             var result = new List<SequenceEntry>();
             TimeRange containing = ranges.FirstOrDefault(r => r.StartMicros <= t && t <= r.EndMicros);

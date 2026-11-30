@@ -5,6 +5,7 @@
 #include <string.h>
 #include <syslog.h>
 
+#include "activity.h"
 #include "civetweb.h"
 #include "common.h"
 #include "config.h"
@@ -286,6 +287,30 @@ static int h_config(struct mg_connection* conn, void* cbdata) {
     return send_config(conn, &cfg, changed);
 }
 
+/* GET activity?from=&to=&kinds=people|vehicles|both&gap_ms= -> {"ranges":[[start_us,end_us,kinds],...]}:
+ * periods when the scene analytics saw people (kinds bit 1) and/or vehicles (bit 2). */
+static int h_activity(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    gint64 from = G_MININT64, to = G_MAXINT64, gap_ms = 0;
+    i64_param(ri, "from", &from);
+    i64_param(ri, "to", &to);
+    gint64 gap_us = i64_param(ri, "gap_ms", &gap_ms) && gap_ms >= 0 ? gap_ms * 1000 : 0;
+    guint kinds   = TRIGGER_PEOPLE | TRIGGER_VEHICLES;
+    char buf[16];
+    if (query_var(ri, "kinds", buf, sizeof buf)) {
+        if (g_ascii_strcasecmp(buf, "people") == 0)
+            kinds = TRIGGER_PEOPLE;
+        else if (g_ascii_strcasecmp(buf, "vehicles") == 0)
+            kinds = TRIGGER_VEHICLES;
+        else if (g_ascii_strcasecmp(buf, "both") != 0)
+            return send_error(conn, 400, "kinds must be people, vehicles or both");
+    }
+    GString* j = g_string_new(NULL);
+    activity_append_json(j, from, to, kinds, gap_us);
+    return send_json(conn, j);
+}
+
 /* POST keyframe -> asks the encoder for a keyframe now. */
 static int h_keyframe(struct mg_connection* conn, void* cbdata) {
     (void)cbdata;
@@ -387,6 +412,7 @@ gboolean api_start(void) {
     mg_set_request_handler(ctx, API_PREFIX "/live", h_live, NULL);
     mg_set_request_handler(ctx, API_PREFIX "/config", h_config, NULL);
     mg_set_request_handler(ctx, API_PREFIX "/keyframe", h_keyframe, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/activity", h_activity, NULL);
     syslog(LOG_INFO, "HTTP API listening on %s", API_LISTEN);
     return TRUE;
 }

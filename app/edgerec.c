@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <syslog.h>
 
+#include "activity.h"
 #include "api.h"
 #include "common.h"
 #include "config.h"
@@ -195,6 +196,7 @@ int main(void) {
 
     api_stop();
     meta_stop();
+    activity_flush(); /* store the period in progress while the card is still attached */
     video_stop();
     storage_detach(); /* commits open segments, then releases the card */
     if (sd.subscription)

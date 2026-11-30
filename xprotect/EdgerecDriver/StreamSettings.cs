@@ -40,10 +40,9 @@ namespace EdgerecDriver
                 ImageSettings.Number("StreamCompression", "compression", "Compression", 30, 0, 100),
                 ImageSettings.Enum("StreamH264Profile", "h264_profile", "H.264 profile", "main",
                     new[] { "baseline", "main", "high" }, new[] { "Baseline", "Main", "High" }),
-                ImageSettings.Enum("RecordingMode", "recording_mode", "Edge recording", "continuous",
-                    new[] { "continuous", "objects" }, new[] { "Continuous", "Only while objects are in view" }),
-                ImageSettings.Enum("RecordingTrigger", "trigger_objects", "Objects that trigger recording", "both",
-                    new[] { "people", "vehicles", "both" }, new[] { "People", "Vehicles", "People and vehicles" }),
+                ImageSettings.Enum("Recording", "recording", "Recording", "people_vehicles",
+                    new[] { "people_vehicles", "people", "vehicles", "continuous" },
+                    new[] { "People and Vehicles", "People", "Vehicles", "Continuous" }),
                 ImageSettings.Number("RecordingPreBuffer", "pre_buffer_s", "Seconds kept before an object appears", 3, 0, 30),
                 ImageSettings.Number("RecordingPostBuffer", "post_buffer_s", "Seconds kept after the last object", 5, 0, 120),
             };

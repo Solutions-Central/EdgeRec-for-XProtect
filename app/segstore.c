@@ -198,12 +198,13 @@ void segstore_open(const gchar* root) {
         scan_track_locked(t);
     }
     syslog(LOG_INFO,
-           "Store %s opened in %" G_GINT64_FORMAT " ms: video %u, scene %u, objtrack %u segments",
+           "Store %s opened in %" G_GINT64_FORMAT " ms: video %u, scene %u, objtrack %u, activity %u segments",
            root_dir,
            (g_get_monotonic_time() - t0) / 1000,
            idx[TRACK_VIDEO]->len,
            idx[TRACK_SCENE]->len,
-           idx[TRACK_OBJTRACK]->len);
+           idx[TRACK_OBJTRACK]->len,
+           idx[TRACK_ACTIVITY]->len);
     g_mutex_unlock(&lock);
 }
 
@@ -414,11 +415,12 @@ void segstore_enforce_retention(void) {
     g_mutex_unlock(&lock);
     if (total_removed)
         syslog(LOG_INFO,
-               "Retention: deleted %u segments (video %u, scene %u, objtrack %u); free %.1f%% -> %.1f%%",
+               "Retention: deleted %u segments (video %u, scene %u, objtrack %u, activity %u); free %.1f%% -> %.1f%%",
                total_removed,
                removed[TRACK_VIDEO],
                removed[TRACK_SCENE],
                removed[TRACK_OBJTRACK],
+               removed[TRACK_ACTIVITY],
                before,
                pct);
 }

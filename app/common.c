@@ -70,7 +70,7 @@ void ers_decode_record(const guint8* in, gint64* ts_us, guint32* size, guint32* 
     *flags = get_u32(in + 12);
 }
 
-static const gchar* const track_names[TRACK_COUNT] = {"video", "scene", "objtrack"};
+static const gchar* const track_names[TRACK_COUNT] = {"video", "scene", "objtrack", "activity"};
 
 const gchar* track_name(guint track) {
     return track < TRACK_COUNT ? track_names[track] : "unknown";

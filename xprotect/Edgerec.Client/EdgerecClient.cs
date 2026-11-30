@@ -236,6 +236,24 @@ namespace Edgerec.Client
             return list;
         }
 
+        /// <summary>Periods when the camera's analytics saw people and/or vehicles, overlapping [from, to].</summary>
+        public IReadOnlyList<TimeRange> GetActivity(long fromMicros, long toMicros, string kinds = "both", int gapMs = 2000)
+        {
+            var q = new StringBuilder("activity?kinds=").Append(Uri.EscapeDataString(kinds))
+                .Append("&from=").Append(fromMicros.ToString(CultureInfo.InvariantCulture))
+                .Append("&to=").Append(toMicros.ToString(CultureInfo.InvariantCulture))
+                .Append("&gap_ms=").Append(gapMs.ToString(CultureInfo.InvariantCulture));
+            Dictionary<string, object?> root = GetJson(q.ToString());
+            var list = new List<TimeRange>();
+            foreach (object? item in MiniJson.GetArray(root, "ranges") ?? new List<object?>())
+            {
+                if (item is List<object?> r && r.Count >= 2 && r[0] is double s && r[1] is double e)
+                    list.Add(new TimeRange((long)s, (long)e));
+            }
+
+            return list;
+        }
+
         /// <summary>Segments overlapping [from, to], oldest first.</summary>
         public IReadOnlyList<SegmentInfo> GetRecordings(EdgeTrack track, long fromMicros, long toMicros, int limit)
         {

@@ -45,6 +45,59 @@ switch ($Action) {
     # Like get, without truncation.
     Api GET $Address | ConvertTo-Json -Depth 8
   }
+  'ondemand' {
+    # Live feed on demand for every edgerec camera (no arguments):
+    # - group "edgerec cameras" holds them;
+    # - the Default Start Feed Rule keeps every OTHER camera's feed running (explicit list; re-run after adding cameras);
+    # - rule "edgerec: Live feed on demand" starts a feed when a client asks for live and stops it 10 s after the last leaves.
+    $edgerecDriver = '7c3f0b9e-4a21-4d6b-9e57-2f8a1c6d0e41'
+    $defaultRule = 'e34e9353-e6f5-43ff-8e8f-d4a558159b2b'
+    $edgerec = @(); $others = @()
+    foreach ($hw in @((Api GET 'hardware?disabled').array)) {
+      foreach ($c in @((Api GET "hardware/$($hw.id)/cameras?disabled").array)) {
+        if (-not $c) { continue }
+        if ($hw.hardwareDriverPath.id -eq $edgerecDriver) { $edgerec += $c } else { $others += $c }
+      }
+    }
+    "edgerec cameras: $($edgerec.Count), other cameras: $($others.Count)"
+
+    $group = @((Api GET 'cameraGroups').array) | Where-Object { $_.displayName -eq 'edgerec cameras' } | Select-Object -First 1
+    if (-not $group) {
+      $r = Api POST 'cameraGroups' @{ name = 'edgerec cameras'; description = 'Cameras that record to their own SD card with edgerec. Live feed on demand.' }
+      $gid = if ($r.result.id) { $r.result.id } elseif ($r.data.id) { $r.data.id } else { $r.result.path.id }
+      "created group $gid"
+    } else { $gid = $group.id; "group exists: $gid" }
+    $members = @((Api GET "cameraGroups/$gid/cameras").array | ForEach-Object { $_.id })
+    foreach ($c in $edgerec) {
+      if ($members -contains $c.id) { continue }
+      Api POST "cameraGroups/$gid/cameras" @{ itemSelection = @{ type = 'cameras'; id = $c.id } } | Out-Null
+      "  added $($c.displayName)"
+    }
+
+    $rule = (Api GET "rules/$defaultRule").data
+    $backup = 'C:\rsre\backup-default-start-feed-rule.json'
+    if (-not (Test-Path $backup)) { $rule | ConvertTo-Json -Depth 8 | Set-Content -Path $backup -Encoding UTF8; "saved original rule to $backup" }
+    $targets = @($others | ForEach-Object { @{ type = 'cameras'; id = $_.id } })
+    Api PATCH "rules/$defaultRule" @{ 'start.StartFeed.DeviceIds' = $targets } | Out-Null
+    "Default Start Feed Rule now targets $(@((Api GET "rules/$defaultRule").data.'start.StartFeed.DeviceIds').Count) camera(s), none of them edgerec"
+
+    $name = 'edgerec: Live feed on demand'
+    $existing = @((Api GET 'rules').array) | Where-Object { $_.displayName -eq $name } | Select-Object -First 1
+    $body = [ordered]@{
+      name = $name; description = 'Starts an edgerec camera''s live feed when a client asks for live video and stops it 10 s after the last client leaves. Recordings stay on the camera''s SD card.'
+      enabled = $true
+      startRuleType = 'Event'; startEventGroup = 'DevicePredefined'; startEventType = 'eeda47ff-4f3d-459e-8143-69896c7c74ad'
+      startEventSources = @(@{ type = 'cameraGroups'; id = $gid })
+      stopRuleType = 'Event'; stopEventGroup = 'DevicePredefined'; stopEventType = '66bdd008-b856-44b6-b385-b1f6c3f76f1b'
+      stopEventSources = @(@{ type = 'cameraGroups'; id = $gid })
+      always = $false; withinTimeProfile = $false; outsideTimeProfile = $false; timeOfDayBetween = $false; daysOfWeek = $false
+      withinWindow = $false; failoverActive = $false; failoverInactive = $false
+      startActions = 'StartFeed'; 'start.StartFeed.DeviceIds' = @(@{ type = 'cameras'; id = '11111111-1111-1111-1111-111111111111' })
+      stopActions = 'StopFeed'; 'stop.StopFeed.Delay' = 10
+    }
+    if ($existing) { Api PATCH "rules/$($existing.id)" $body | Out-Null; "updated rule $($existing.id)" }
+    else { $r = Api POST 'rules' $body; "created rule: " + ($r | ConvertTo-Json -Depth 4 -Compress) }
+  }
   'nomotion' {
     # Address = camera id. Turns off the recording server's own motion detection for that camera.
     Api PATCH "motionDetections/$Address" @{ enabled = $false } | Out-Null
@@ -63,7 +116,9 @@ switch ($Action) {
     $ofHardware = { param($kind) @((Api GET "hardware/$Address/$($kind)?disabled").array) }
     foreach ($c in (& $ofHardware 'cameras')) {
       if (-not $c) { continue }
-      Api PATCH "cameras/$($c.id)" @{ enabled = $true; edgeStorageEnabled = $true; edgeStoragePlaybackEnabled = $true; recordingEnabled = $false } | Out-Null
+      # Video stays on the camera: no recording here, no automatic retrieval; playback reads the SD card directly.
+      # (Recordings can still be retrieved by hand from Smart Client.)
+      Api PATCH "cameras/$($c.id)" @{ enabled = $true; edgeStorageEnabled = $false; edgeStoragePlaybackEnabled = $true; recordingEnabled = $false } | Out-Null
       # The camera's own analytics find people and vehicles; the recording server's motion detection would only cost CPU.
       Api PATCH "motionDetections/$($c.id)" @{ enabled = $false } | Out-Null
       "camera   $($c.id)  $($c.displayName)  (server motion detection off)"

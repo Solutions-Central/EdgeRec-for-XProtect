@@ -4,7 +4,7 @@
 
 #include <glib.h>
 
-#define EDGEREC_VERSION "0.3.0"
+#define EDGEREC_VERSION "0.4.0"
 
 /* On-disk segment format, all integers little-endian. See docs/FORMAT.md.
  *
@@ -36,9 +36,10 @@
 #define ERS_CODEC_H265            2u
 #define ERS_CODEC_AXIS_SCENE_JSON 16u /* com.axis.analytics_scene_description.v0.beta */
 #define ERS_CODEC_AXIS_TRACK_JSON 17u /* com.axis.consolidated_track.v1.beta */
+#define ERS_CODEC_ACTIVITY_JSON   18u /* edgerec activity periods: {"start":us,"end":us,"kinds":n} */
 
 /* Tracks recorded side by side; each has its own directory and index. */
-enum { TRACK_VIDEO = 0, TRACK_SCENE = 1, TRACK_OBJTRACK = 2, TRACK_COUNT = 3 };
+enum { TRACK_VIDEO = 0, TRACK_SCENE = 1, TRACK_OBJTRACK = 2, TRACK_ACTIVITY = 3, TRACK_COUNT = 4 };
 
 const gchar* track_name(guint track);
 gint track_from_name(const gchar* name); /* -1 if unknown */

@@ -9,6 +9,7 @@
 #include <syslog.h>
 #include <time.h>
 
+#include "activity.h"
 #include "common.h"
 #include "tracks.h"
 #include "video.h"
@@ -66,6 +67,7 @@ static void on_message(const mdb_message_t* message, void* user_data) {
         guint kinds = detected_kinds((const gchar*)payload->data, payload->size);
         if (kinds)
             video_note_detection(utc_us, kinds);
+        activity_note(utc_us, kinds); /* empty frames close a period */
     }
 
     writer_append(track_writer(sub->track), utc_us, ERS_FLAG_KEY, payload->data, size);
