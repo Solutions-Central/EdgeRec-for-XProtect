@@ -56,6 +56,12 @@ namespace EdgeRecAxis.XpCheck
                         return Live(Find(Kind.Camera, args[1]), int.Parse(args[2]));
                     case "metalive":
                         return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
+                    case "edgerec":
+                        return EdgeRecTable();
+                    case "update":
+                        return UpdateCamera(args[1], args[2]);
+                    case "drivercmd":
+                        return DriverCommand(args[1], args[2], args.Length > 3 ? args[3] : string.Empty);
                     case "updatehw":
                         return UpdateHardware(args[1]);
                     case "streamtask":
@@ -189,6 +195,88 @@ namespace EdgeRecAxis.XpCheck
             }
 
             return list;
+        }
+
+        /// <summary>What the Management Client's EdgeRec node shows, from the command line.</summary>
+        private static int EdgeRecTable()
+        {
+            var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
+            foreach (var hw in EdgeRecAxis.Setup.EdgeRecAxisProfile.EdgeRecAxisHardware(site))
+            {
+                foreach (var cam in hw.CameraFolder.Cameras)
+                {
+                    var sw = Stopwatch.StartNew();
+                    EdgeRecAxis.Setup.CameraStatus c;
+                    try
+                    {
+                        c = EdgeRecAxis.Setup.CameraStatus.From(cam.Id, cam.DisplayName, true, EdgeRecAxis.Setup.DriverCommandClient.Status(cam.Id));
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"{cam.DisplayName}: {ex.Message}");
+                        continue;
+                    }
+
+                    Console.WriteLine($"{c.Name} ({sw.ElapsedMilliseconds} ms)");
+                    Console.WriteLine($"  {c.Product}, AXIS OS {c.Firmware}, {c.Address}");
+                    Console.WriteLine($"  app {c.AppText}, shipped with the driver {c.ShippedVersion}");
+                    Console.WriteLine($"  live streams {c.LiveStreams}; recording now {c.RecordingNow}");
+                    Console.WriteLine($"  SD used {c.SdUsedText}; available {c.SdFreeText}; card life {c.CardLifeText}");
+                    Console.WriteLine($"  oldest recording {c.OldestText}; recording time on card {c.RetentionText}");
+                }
+            }
+
+            try
+            {
+                var r = EdgeRecAxis.Setup.ReleaseFeed.Latest();
+                Console.WriteLine($"latest release on GitHub: {r.Version} ({r.PackageName})");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("latest release on GitHub: unknown (" + ex.Message + ")");
+            }
+
+            return 0;
+        }
+
+        /// <summary>What the node's update button does, with a package file instead of the GitHub download.</summary>
+        private static int UpdateCamera(string cameraId, string packagePath)
+        {
+            var sw = Stopwatch.StartNew();
+            string result = EdgeRecAxis.Setup.DriverCommandClient.Install(cameraId, System.IO.Path.GetFileName(packagePath), System.IO.File.ReadAllBytes(packagePath),
+                p => Console.WriteLine($"  {sw.ElapsedMilliseconds,6} ms  {p}"));
+            Console.WriteLine($"{sw.ElapsedMilliseconds} ms: {result}");
+            return 0;
+        }
+
+        /// <summary>Sends a driver command to a camera through the configuration API (Camera.SendDriverCommand) and prints
+        /// what comes back. A parameter starting with @ is a file whose name and base64 content are sent ("name:base64").</summary>
+        private static int DriverCommand(string cameraId, string command, string parameter)
+        {
+            if (parameter.StartsWith("@", StringComparison.Ordinal))
+            {
+                string path = parameter.Substring(1);
+                parameter = System.IO.Path.GetFileName(path) + ":" + Convert.ToBase64String(System.IO.File.ReadAllBytes(path));
+            }
+
+            var camera = new VideoOS.Platform.ConfigurationItems.Camera(EnvironmentManager.Instance.MasterSite.ServerId, "Camera[" + cameraId + "]");
+            Console.WriteLine($"camera {camera.DisplayName}; {command} with {parameter.Length} characters");
+            var sw = Stopwatch.StartNew();
+            var task = camera.SendDriverCommand(command, parameter, 180000);
+            while (task.State == VideoOS.Platform.ConfigurationItems.StateEnum.InProgress && sw.Elapsed < TimeSpan.FromMinutes(4))
+            {
+                Thread.Sleep(500);
+                task.UpdateState();
+            }
+
+            Console.WriteLine($"after {sw.ElapsedMilliseconds} ms: state {task.State}, error {task.ErrorCode} '{task.ErrorText}'");
+            foreach (string key in task.GetPropertyKeys())
+            {
+                string value = task.GetProperty(key) ?? string.Empty;
+                Console.WriteLine($"  {key} = {(value.Length > 1500 ? value.Substring(0, 1500) + "..." : value)}");
+            }
+
+            return task.State == VideoOS.Platform.ConfigurationItems.StateEnum.Success ? 0 : 1;
         }
 
         /// <summary>Management Client's "Update hardware" through the configuration API: reloads the device definitions

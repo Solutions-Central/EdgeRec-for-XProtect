@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using VideoOS.Platform;
+using VideoOS.Platform.Admin;
 using VideoOS.Platform.Background;
 using VideoOS.Platform.ConfigurationItems;
 using VideoOS.Platform.Messaging;
@@ -12,29 +13,43 @@ using VideoOS.Platform.Messaging;
 namespace EdgeRecAxis.Setup
 {
     /// <summary>
-    /// Event Server plug-in: gives every camera and metadata device on the EdgeRec Axis driver the EdgeRec Axis settings
-    /// (see <see cref="EdgeRecAxisProfile"/>) once, when it first appears, so a camera works the EdgeRec Axis way as soon as
-    /// it is added. Each device is set up only once; later changes in Management Client are left alone.
+    /// The EdgeRec Axis plug-in. In the Event Server it gives every camera and metadata device on the EdgeRec Axis driver
+    /// the EdgeRec Axis settings (see <see cref="EdgeRecAxisProfile"/>) once, when it first appears, and turns on adaptive
+    /// streaming in the Smart Client profiles once. In the Management Client it adds the "EdgeRec" node under Devices:
+    /// every EdgeRec Axis camera with its app, SD card and recording time, and updates from the GitHub releases.
     /// </summary>
-    public class EdgeRecAxisSetupDefinition : PluginDefinition
+    public class EdgeRecAxisPluginDefinition : PluginDefinition
     {
         private static readonly Guid PluginId = new Guid("059e9ce8-01d2-4703-a073-87408568345a");
         private readonly List<BackgroundPlugin> _background = new List<BackgroundPlugin> { new EdgeRecAxisSetupBackgroundPlugin() };
+        private List<ItemNode> _nodes = new List<ItemNode>();
+        private Image _icon;
 
         public override Guid Id => PluginId;
 
-        public override string Name => "EdgeRec Axis setup";
+        public override string Name => "EdgeRec Axis";
 
         public override string Manufacturer => "EdgeRec";
 
         public override string VersionString => "1.0.0.0";
 
-        public override Image Icon => null;
+        public override Image Icon => _icon ?? (_icon = EdgeRecCameras.Icon());
 
         public override List<BackgroundPlugin> BackgroundPlugins => _background;
 
+        public override List<ItemNode> ItemNodes => _nodes;
+
         public override void Init()
         {
+            if (EnvironmentManager.Instance.EnvironmentType != EnvironmentType.Administration) return;
+            _nodes = new List<ItemNode>
+            {
+                new ItemNode(EdgeRecItemManager.Kind, Guid.Empty, "EdgeRec", Icon, "EdgeRec", Icon, Category.Text, true, ItemsAllowed.Many,
+                    new EdgeRecItemManager(), null, null, null, null, PlacementHint.Devices)
+                {
+                    SortKey = 1000, // after the built-in device kinds (Cameras ... Output)
+                },
+            };
         }
 
         public override void Close()
@@ -45,6 +60,9 @@ namespace EdgeRecAxis.Setup
     public class EdgeRecAxisSetupBackgroundPlugin : BackgroundPlugin
     {
         private const string Where = "EdgeRecAxisSetup";
+
+        /// <summary>Marker in the list of applied items: the Smart Client profile defaults were set.</summary>
+        private const string SmartClientDefaults = "smartclient-profiles:adaptive-streaming";
 
         /// <summary>A device is set up this long after it first appears, so the Add Hardware wizard has finished with it.</summary>
         private static readonly TimeSpan Settle = TimeSpan.FromSeconds(30);
@@ -124,6 +142,14 @@ namespace EdgeRecAxis.Setup
             var site = new ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
             DateTime now = DateTime.UtcNow;
             bool pending = false;
+            // Once per installation, so an administrator can still change it later.
+            if (!_applied.Contains(SmartClientDefaults))
+            {
+                List<string> changes = EdgeRecAxisProfile.EnableAdaptiveStreaming(site, false);
+                _applied.Add(SmartClientDefaults);
+                Log(false, "Smart Client profiles: {0}", changes.Count == 0 ? "adaptive streaming already on and unlocked" : string.Join(", ", changes));
+            }
+
             foreach (Hardware hw in EdgeRecAxisProfile.EdgeRecAxisHardware(site))
             {
                 foreach (Camera camera in hw.CameraFolder.Cameras)

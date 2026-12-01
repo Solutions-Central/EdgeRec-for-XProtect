@@ -80,7 +80,7 @@ Served through the camera's web server with the camera's own authentication (adm
 | `live_align` | `auto`, `off` | `auto` |
 | `sub_codec` | `h264`, `h265` | `h264` |
 | `sub_resolution` | `auto` or `WxH` from `resolutions` | `auto`: the largest size in the native aspect ratio below 1 MP |
-| `sub_fps` | 1-60 | 15 |
+| `sub_fps` | 1-60 | 10 |
 
 Except in `continuous` mode the camera's scene analytics drive recording: video is written from `pre_buffer_s`
 before the first detection (taken from the live buffer, starting at a keyframe) until `post_buffer_s` after the

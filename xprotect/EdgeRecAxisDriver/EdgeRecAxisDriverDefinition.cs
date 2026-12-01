@@ -54,6 +54,7 @@ namespace EdgeRecAxisDriver
             base.ConfigurationManager = new EdgeRecAxisConfigurationManager(this);
             base.StreamManager = new EdgeRecAxisStreamManager(this);
             base.PlaybackManager = new EdgeRecAxisPlaybackManager(this);
+            DriverCommands.Register(this);
         }
 
         public new EdgeRecAxisConnectionManager ConnectionManager => (EdgeRecAxisConnectionManager)base.ConnectionManager;

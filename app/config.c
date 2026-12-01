@@ -45,7 +45,7 @@ void config_defaults(VideoConfig* cfg) {
     cfg->sub_h265         = FALSE; /* H.264: every client decodes it cheaply */
     cfg->sub_width        = 0;     /* auto: below 1 MP in the native aspect ratio */
     cfg->sub_height       = 0;
-    cfg->sub_fps          = 15.0;
+    cfg->sub_fps          = 10.0;
 }
 
 static gboolean parse_uint(const gchar* value, guint min, guint max, guint* out) {

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using VideoOS.Platform.ConfigurationItems;
 
 namespace EdgeRecAxis.Setup
@@ -17,6 +18,9 @@ namespace EdgeRecAxis.Setup
         public static readonly Guid DriverId = new Guid("7c3f0b9e-4a21-4d6b-9e57-2f8a1c6d0e41");
 
         private const string WhenNeeded = "WhenNeeded";
+
+        /// <summary>The driver's "Live (low resolution)" stream (Ids.SubStream): live only, for small views.</summary>
+        public const string SubStreamId = "8c41d7e2-5b39-4f6a-9e08-3d2c7a1b6f95";
 
         /// <summary>All hardware on the EdgeRec Axis driver, on every recording server of the site.</summary>
         public static IEnumerable<Hardware> EdgeRecAxisHardware(ManagementServer site)
@@ -74,7 +78,9 @@ namespace EdgeRecAxis.Setup
                 bool changed = false;
                 foreach (StreamUsageChildItem usage in stream.StreamUsageChildItems)
                 {
-                    if (!usage.LiveDefault || usage.LiveMode == WhenNeeded || !usage.LiveModeValues.ContainsValue(WhenNeeded)) continue;
+                    // The default live stream and the small one: both are live streams for adaptive streaming.
+                    bool live = usage.LiveDefault || string.Equals(usage.StreamReferenceId, SubStreamId, StringComparison.OrdinalIgnoreCase);
+                    if (!live || usage.LiveMode == WhenNeeded || !usage.LiveModeValues.ContainsValue(WhenNeeded)) continue;
                     usage.LiveMode = WhenNeeded;
                     changed = true;
                 }
@@ -82,6 +88,40 @@ namespace EdgeRecAxis.Setup
                 if (!changed) continue;
                 changes.Add("live stream only when needed");
                 if (!dryRun) stream.Save();
+            }
+
+            return changes;
+        }
+
+        /// <summary>
+        /// Adaptive streaming on, and left unlocked, in every Smart Client profile: the Smart Client then shows each camera's
+        /// small stream in small views and the full one in large views. Returns what was changed.
+        /// </summary>
+        public static List<string> EnableAdaptiveStreaming(ManagementServer site, bool dryRun)
+        {
+            var changes = new List<string>();
+            foreach (ClientProfile profile in site.ClientProfileFolder.ClientProfiles)
+            {
+                bool changed = false;
+                foreach (ClientProfileAdvancedChildItem advanced in profile.ClientProfileAdvancedChildItems)
+                {
+                    string enabled = advanced.AdvancedAdaptiveStreamingValues?.Values.FirstOrDefault(v => string.Equals(v, "Enabled", StringComparison.OrdinalIgnoreCase)) ?? "Enabled";
+                    if (!string.Equals(advanced.AdvancedAdaptiveStreaming, enabled, StringComparison.OrdinalIgnoreCase))
+                    {
+                        advanced.AdvancedAdaptiveStreaming = enabled;
+                        changed = true;
+                    }
+
+                    if (advanced.AdvancedAdaptiveStreamingLocked)
+                    {
+                        advanced.AdvancedAdaptiveStreamingLocked = false;
+                        changed = true;
+                    }
+                }
+
+                if (!changed) continue;
+                changes.Add("adaptive streaming on and unlocked in \"" + profile.DisplayName + "\"");
+                if (!dryRun) profile.Save();
             }
 
             return changes;

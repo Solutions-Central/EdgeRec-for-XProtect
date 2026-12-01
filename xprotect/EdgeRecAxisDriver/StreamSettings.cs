@@ -76,7 +76,7 @@ namespace EdgeRecAxisDriver
             {
                 ImageSettings.Enum("SubStreamCodec", "sub_codec", "Codec", "h264", new[] { "h264", "h265" }, new[] { "H.264", "H.265" }),
                 ImageSettings.Enum("SubStreamResolution", "sub_resolution", "Resolution", "auto", values.ToArray(), labels.ToArray()),
-                ImageSettings.Number("SubStreamFps", "sub_fps", "Frames per second", 15, 1, 30),
+                ImageSettings.Number("SubStreamFps", "sub_fps", "Frames per second", 10, 1, 30),
             };
         }
     }

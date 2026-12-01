@@ -79,14 +79,50 @@ namespace EdgeRecAxisDriver
             if (changed) WaitForApi(client);
         }
 
-        private static void Install(EdgeRecAxisClient client, Package package, CameraApp existing)
+        /// <summary>The newest app version shipped with the driver; null if none.</summary>
+        public static Version ShippedVersion()
+        {
+            List<Package> packages = Packages();
+            return packages.Count == 0 ? null : packages.Max(p => p.Version);
+        }
+
+        /// <summary>
+        /// Installs a package handed to the driver (the Management Client's update, from a release download). Only
+        /// upgrades. Returns what happened, e.g. "updated 0.7.0 -> 0.7.1" or "up to date (0.7.1)".
+        /// </summary>
+        public static string InstallFrom(EdgeRecAxisClient client, byte[] bytes, string fileName)
+        {
+            Match m = PackageFile.Match(Path.GetFileName(fileName ?? string.Empty));
+            if (!m.Success) throw new InvalidOperationException("not an EdgeRec Axis package: " + fileName);
+            var package = new Package
+            {
+                Path = fileName,
+                Version = new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)),
+                Arch = m.Groups[4].Value,
+            };
+            string arch = client.GetArchitecture();
+            if (arch != null && !string.Equals(arch, package.Arch, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("the camera's CPU is " + arch + "; this package is for " + package.Arch);
+
+            CameraApp app = client.GetApps().FirstOrDefault(a => a.Name == AppName);
+            Version installed = app == null ? null : ParseVersion(app.Version);
+            if (installed != null && installed >= package.Version) return "up to date (" + app.Version + ")";
+
+            Install(client, package, app, bytes);
+            app = client.GetApps().FirstOrDefault(a => a.Name == AppName);
+            if (app != null && !app.IsRunning) client.ControlApp("start", AppName);
+            WaitForApi(client);
+            return (installed == null ? "installed " : "updated " + installed + " -> ") + package.Version;
+        }
+
+        private static void Install(EdgeRecAxisClient client, Package package, CameraApp existing, byte[] bytes = null)
         {
             string what = existing == null ? "installing" : "upgrading " + existing.Version + " to";
             Toolbox.Log.LogError(nameof(CameraAppInstaller), "{0} EdgeRec Axis {1} on {2} ({3}) (not an error)",
                 what, package.Version, client.Camera, Path.GetFileName(package.Path));
             try
             {
-                client.InstallApp(File.ReadAllBytes(package.Path), Path.GetFileName(package.Path));
+                client.InstallApp(bytes ?? File.ReadAllBytes(package.Path), Path.GetFileName(package.Path));
             }
             catch (EdgeAuthException)
             {

@@ -1,6 +1,6 @@
 param(
   [string]$Action = 'drivers',     # drivers | hardware | camera | add
-  [string]$Address = '',           # for add: camera address, e.g. http://10.0.2.11/
+  [string]$Address = '',           # for add: camera address, e.g. http://192.168.0.90/
   [string]$Name = 'EdgeRec Axis'        # for add: hardware name
 )
 # Runs ON the management server. Uses XProtect's documented REST API (API Gateway) with a Windows-credentials token.
@@ -129,6 +129,20 @@ switch ($Action) {
       if ($t.state -match 'Success|Error|Fail') { break }
     }
     $t | ConvertTo-Json -Depth 6
+  }
+  'setstream' {
+    # Address = "<camera id>,<stream reference id>,<setting key>,<value>": changes one driver setting of one stream
+    # (e.g. subStreamFps on "Live (low resolution)"); the whole stream list is written back, as the API expects.
+    $camId, $ref, $key, $value = $Address.Split(',')
+    $path = "cameras/$camId/settings/$camId"
+    $data = (Api GET $path).data
+    $hit = $data.stream | Where-Object { $_.streamReferenceId -eq $ref }
+    if (-not $hit) { throw "no stream $ref on camera $camId" }
+    $old = $hit.$key
+    $hit.$key = if ($value -match '^\d+$') { [int]$value } else { $value }
+    Api PATCH $path @{ stream = @($data.stream) } | Out-Null
+    $now = ((Api GET $path).data.stream | Where-Object { $_.streamReferenceId -eq $ref }).$key
+    "$camId stream $ref ${key}: $old -> $now"
   }
   'patch' {
     # Address = REST path; the JSON body comes on stdin. Prints the fields that were sent, as now stored.

@@ -14,7 +14,11 @@
     <PackageReference Include="MilestoneSystems.VideoOS.Platform.SDK" Version="26.1.3" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="Microsoft.CSharp" />
-    <Compile Include="..\EdgeRecAxisSetup\EdgeRecAxisProfile.cs" Link="EdgeRecAxisProfile.cs" />
+    <Reference Include="System.Web.Extensions" />
+    <Compile Include="..\EdgeRecAxisPlugin\EdgeRecAxisProfile.cs" Link="EdgeRecAxisProfile.cs" />
+    <Compile Include="..\EdgeRecAxisPlugin\DriverCommandClient.cs" Link="DriverCommandClient.cs" />
+    <Compile Include="..\EdgeRecAxisPlugin\CameraStatus.cs" Link="CameraStatus.cs" />
+    <Compile Include="..\EdgeRecAxisPlugin\ReleaseFeed.cs" Link="ReleaseFeed.cs" />
   </ItemGroup>
 
 </Project>

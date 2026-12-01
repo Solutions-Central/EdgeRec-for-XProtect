@@ -27,6 +27,23 @@ namespace EdgeRecAxis.Client
         public bool IsRunning => string.Equals(Status, "Running", StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>The camera's SD card, as VAPIX disk management reports it.</summary>
+    public sealed class SdCard
+    {
+        public long TotalKb { get; set; }
+
+        public long FreeKb { get; set; }
+
+        /// <summary>"OK", "disconnected", ...; empty if the camera has no SD card slot.</summary>
+        public string Status { get; set; } = string.Empty;
+
+        public bool Full { get; set; }
+
+        /// <summary>Wear in percent of the card's expected life (0 = new, 100 = expected end of life, up to 200); negative
+        /// when the card does not report it.</summary>
+        public int Wear { get; set; } = -1;
+    }
+
     /// <summary>The camera's app platform, through the documented VAPIX Application API (needs an administrator login).</summary>
     public sealed partial class EdgeRecAxisClient
     {
@@ -117,6 +134,47 @@ namespace EdgeRecAxis.Client
             var root = MiniJson.Parse(ReadText(response)) as Dictionary<string, object?>;
             Dictionary<string, object?>? props = root == null ? null : MiniJson.GetObject(MiniJson.GetObject(root, "data") ?? root, "propertyList");
             return props == null ? null : MiniJson.GetString(props, "Architecture");
+        }
+
+        /// <summary>The SD card's size, state and wear (VAPIX disks/list.cgi and disks/gethealth.cgi).</summary>
+        public SdCard GetSdCard()
+        {
+            var card = new SdCard();
+            using (HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_root, "axis-cgi/disks/list.cgi?diskid=SD_DISK"))))
+            {
+                XElement disk = XElement.Parse(ReadText(response)).Descendants("disk")
+                    .FirstOrDefault(d => string.Equals((string?)d.Attribute("diskid"), "SD_DISK", StringComparison.OrdinalIgnoreCase));
+                if (disk == null) return card;
+                card.TotalKb = long.TryParse((string?)disk.Attribute("totalsize"), out long t) ? t : 0;
+                card.FreeKb = long.TryParse((string?)disk.Attribute("freesize"), out long f) ? f : 0;
+                card.Status = (string?)disk.Attribute("status") ?? string.Empty;
+                card.Full = string.Equals((string?)disk.Attribute("full"), "yes", StringComparison.OrdinalIgnoreCase);
+            }
+
+            try
+            {
+                using HttpResponseMessage health = Send(() => _http.GetAsync(new Uri(_root, "axis-cgi/disks/gethealth.cgi?diskid=SD_DISK")));
+                XElement status = XElement.Parse(ReadText(health)).Descendants("HealthStatus")
+                    .FirstOrDefault(d => string.Equals((string?)d.Attribute("diskid"), "SD_DISK", StringComparison.OrdinalIgnoreCase));
+                if (status != null && int.TryParse((string?)status.Attribute("wear"), out int wear)) card.Wear = wear;
+            }
+            catch (EdgeAuthException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // older AXIS OS: no health API
+            }
+
+            return card;
+        }
+
+        /// <summary>EdgeRec Axis's status as the JSON the camera sends (see docs/FORMAT.md).</summary>
+        public string GetStatusJson()
+        {
+            using HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_api, "status")));
+            return ReadText(response);
         }
 
         private static string ReadText(HttpResponseMessage response) =>

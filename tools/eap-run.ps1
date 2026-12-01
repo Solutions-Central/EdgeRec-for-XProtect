@@ -1,8 +1,12 @@
-param([string]$Eap, [string]$Package, [int]$RunSeconds = 12)
-# Install an .eap on the lab camera, start it, and show its log lines. Credentials come from ~/.axis/p3267.txt and are never printed.
+param([string]$Eap, [string]$Package, [int]$RunSeconds = 12,
+      [string]$Camera = $env:EDGEREC_CAMERA,                              # camera address, e.g. 192.168.0.90
+      [string]$LoginFile = "$env:USERPROFILE\.axis\camera.txt")          # one line: user:password
+# Install an .eap on a camera, start it, and show its log lines. The login is read from $LoginFile and never printed.
+# (XProtect installs and updates the app itself; this is for development.)
 $ErrorActionPreference = 'Stop'
-$cam = '10.0.2.11'
-$line = (Get-Content "$env:USERPROFILE\.axis\p3267.txt" -TotalCount 1).Trim()
+if (-not $Camera) { throw 'give -Camera or set EDGEREC_CAMERA' }
+$cam = $Camera
+$line = (Get-Content $LoginFile -TotalCount 1).Trim()
 $u, $p = $line.Split(':', 2)
 $netrc = Join-Path $PSScriptRoot 'cam.netrc'
 Set-Content -Path $netrc -Value "machine $cam login $u password $p" -Encoding ascii -NoNewline

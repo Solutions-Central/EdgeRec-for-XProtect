@@ -1,7 +1,10 @@
-param([string[]]$Paths, [string]$OutFile)
-# GET camera URLs with digest auth. Credentials come from ~/.axis/p3267.txt via a temporary netrc; never printed.
-$cam = '10.0.2.11'
-$line = (Get-Content "$env:USERPROFILE\.axis\p3267.txt" -TotalCount 1).Trim()
+param([string[]]$Paths, [string]$OutFile,
+      [string]$Camera = $env:EDGEREC_CAMERA,                              # camera address, e.g. 192.168.0.90
+      [string]$LoginFile = "$env:USERPROFILE\.axis\camera.txt")          # one line: user:password
+# GET camera URLs with digest auth. The login is read from $LoginFile into a temporary netrc and never printed.
+if (-not $Camera) { throw 'give -Camera or set EDGEREC_CAMERA' }
+$cam = $Camera
+$line = (Get-Content $LoginFile -TotalCount 1).Trim()
 $u, $p = $line.Split(':', 2)
 $netrc = Join-Path $PSScriptRoot 'cam-get.netrc'
 Set-Content -Path $netrc -Value "machine $cam login $u password $p" -Encoding ascii -NoNewline
