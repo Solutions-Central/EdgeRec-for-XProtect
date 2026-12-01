@@ -45,6 +45,8 @@ namespace EdgerecDriver
                     new[] { "People and Vehicles", "People", "Vehicles", "Continuous" }),
                 ImageSettings.Number("RecordingPreBuffer", "pre_buffer_s", "Seconds kept before an object appears", 3, 0, 30),
                 ImageSettings.Number("RecordingPostBuffer", "post_buffer_s", "Seconds kept after the last object", 5, 0, 120),
+                ImageSettings.Enum("LiveAlign", "live_align", "Line up live boxes (holds live video until the analytics catch up)", "auto",
+                    new[] { "auto", "off" }, new[] { "Auto", "Off" }),
             };
         }
     }

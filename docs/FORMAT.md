@@ -7,6 +7,7 @@
 | `video`    | 1        | H.264 Annex-B access units; keyframes carry SPS/PPS            | ~2 s (cut at a keyframe) |
 | `scene`    | 16       | Axis `com.axis.analytics_scene_description.v0.beta` JSON, one message per record | ~10 s |
 | `objtrack` | 17       | Axis `com.axis.consolidated_track.v1.beta` JSON, one message per record | ~10 s |
+| `activity` | 18       | JSON `{"start":us,"end":us,"kinds":k}`: a period when the analytics saw people (k bit 0) and/or vehicles (bit 1); ends after a 3 s gap, split at 10 min | ~1 h |
 
 Metadata is stored exactly as the camera produced it. Translation to ONVIF for XProtect
 metadata search happens on the XProtect side.
@@ -48,11 +49,12 @@ Served through the camera's web server with the camera's own authentication (adm
 
 | Endpoint | Parameters | Returns |
 |----------|------------|---------|
-| `status` | | JSON: version, camera clock, video format and bitrate, disk usage, per-track counts |
+| `status` | | JSON: version, camera clock, video format and bitrate, `recording` (writing now), `write_dropped` (frames lost because the card fell 30 s behind), `live` (`metadata_delay_ms`: 90th percentile of how long after capture scene metadata arrives; `video_delay_ms`: how long after capture live video is sent), disk usage, per-track counts |
 | `recordings` | `from`, `to` (µs, optional) | JSON `segments: [[start_us, end_us, bytes], ...]`, max 50 000 |
 | `ranges` | `from`, `to`, `gap_ms` (default 1500) | JSON `ranges: [[start_us, end_us], ...]`: continuous recorded spans |
 | `segment` | `start` (exact segment start) or `at` (any time) | the segment file |
-| `live` | | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); a heartbeat record every 2 s while idle |
+| `live` | | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); with `live_align` on, every frame after the first is sent `video_delay_ms` after capture; a heartbeat record every 2 s while idle |
+| `activity` | `from`, `to` (µs), `kinds` (`people`, `vehicles`, `both`), `gap_ms` | JSON `ranges: [[start_us, end_us, kinds], ...]`, including the period in progress |
 | `config` | GET | JSON: the recording stream settings below, plus `native`, `resolutions` (what the camera offers), `settings_refused` |
 | `config` | POST form fields | changes any of the settings below; all or none are applied, saved on the camera; the stream reopens only for encoder changes; 400 with the reason when refused |
 | `keyframe` | POST | asks the encoder for a keyframe now |
@@ -72,14 +74,21 @@ Served through the camera's web server with the camera's own authentication (adm
 | `bitrate_kbps` | 0–100000 (required for `mbr`/`abr`) | 0 |
 | `compression` | 0–100 | 30 |
 | `h264_profile` | `baseline`, `main`, `high` | `main` |
-| `recording_mode` | `continuous`, `objects` (only while trigger objects are in view) | `continuous` |
-| `trigger_objects` | `people`, `vehicles`, `both` | `both` |
+| `recording` | `people_vehicles`, `people`, `vehicles`, `continuous` | `people_vehicles` |
 | `pre_buffer_s` | 0–30 | 3 |
 | `post_buffer_s` | 0–120 | 5 |
+| `live_align` | `auto`, `off` | `auto` |
 
-In `objects` mode the camera's scene analytics drive recording: video is written from `pre_buffer_s` before the
-first detection (taken from the live buffer, starting at a keyframe) until `post_buffer_s` after the last one.
-Metadata tracks are always recorded.
+Except in `continuous` mode the camera's scene analytics drive recording: video is written from `pre_buffer_s`
+before the first detection (taken from the live buffer, starting at a keyframe) until `post_buffer_s` after the
+last one. Metadata tracks are always recorded. Video is written to the card on its own thread behind a 30 s queue,
+so a slow card never holds up live video.
+
+`live_align` lines up live bounding boxes. The scene analytics publish each frame's metadata some time after the
+frame is captured (about 0.6–0.8 s on the P3267-LVE). XProtect Smart Client holds metadata that arrives before its
+frame until the frame is shown, but draws late metadata as soon as it arrives, so boxes would trail the picture.
+With `auto`, live video is held until capture time + the 90th percentile of recent metadata delays + 0.1 s
+(reconsidered every 5 s, moving at most 0.1 s at a time; at most 2 s). Recordings are not affected.
 
 ## Retention
 

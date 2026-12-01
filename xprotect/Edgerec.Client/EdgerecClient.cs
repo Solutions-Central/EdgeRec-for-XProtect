@@ -22,6 +22,9 @@ namespace Edgerec.Client
         public double Fps { get; set; }
 
         public bool StorageOpen { get; set; }
+
+        /// <summary>True while the recording policy is writing video to the card.</summary>
+        public bool Recording { get; set; }
     }
 
     public sealed class EdgeDevice
@@ -125,6 +128,11 @@ namespace Edgerec.Client
 
             _http = new HttpClient(NewHandler(credential)) { Timeout = timeout ?? TimeSpan.FromSeconds(15) };
             _liveHttp = new HttpClient(NewHandler(credential)) { Timeout = System.Threading.Timeout.InfiniteTimeSpan };
+
+            // .NET Framework sends POSTs with "Expect: 100-continue", and the camera's web server never answers it:
+            // every settings POST then hung until the timeout. Send the body straight away instead.
+            _http.DefaultRequestHeaders.ExpectContinue = false;
+            _liveHttp.DefaultRequestHeaders.ExpectContinue = false;
         }
 
         public Uri Camera => _root;
@@ -145,6 +153,7 @@ namespace Edgerec.Client
                 Height = (int)(MiniJson.GetNumber(video, "height") ?? 0),
                 Fps = MiniJson.GetNumber(video, "fps") ?? 0,
                 StorageOpen = MiniJson.GetBool(storage, "open") ?? false,
+                Recording = MiniJson.GetBool(video, "recording") ?? false,
             };
         }
 

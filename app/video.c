@@ -17,6 +17,10 @@ static gint running         = 0;
 static gint failed          = 0;
 static gint want_reopen     = 0; /* settings changed: capture thread reopens the stream */
 static gint want_keyframe   = 0; /* a live client wants a keyframe now */
+static gint write_gap       = 0; /* frames were dropped before the writer: finish the segment, resume at a keyframe */
+static GThread* writer_thread = NULL;
+static GAsyncQueue* write_queue = NULL; /* frame references for the writer thread */
+#define WRITE_QUEUE_MAX 450             /* 30 s at 15 fps; past this the card is stuck and frames are dropped */
 static GMainLoop* main_loop = NULL;
 static GMutex config_lock;
 static VideoConfig config;
@@ -118,9 +122,11 @@ gboolean video_set_config(const VideoConfig* cfg) {
     g_mutex_lock(&config_lock);
     VideoConfig a = config, b = *cfg;
     gboolean changed = memcmp(&a, &b, sizeof a) != 0;
+    /* The recording policy and live alignment do not need a new stream. */
     memset(&a.rec, 0, sizeof a.rec);
     memset(&b.rec, 0, sizeof b.rec);
-    gboolean encoder_changed = memcmp(&a, &b, sizeof a) != 0; /* the recording policy does not need a new stream */
+    a.live_align = b.live_align = FALSE;
+    gboolean encoder_changed = memcmp(&a, &b, sizeof a) != 0;
     config                   = *cfg;
     g_mutex_unlock(&config_lock);
     if (encoder_changed)
@@ -157,7 +163,7 @@ static gint64 last_detection(guint mask) {
     return t;
 }
 
-/* Objects-only recording state, used by the capture thread only. */
+/* Objects-only recording state, used by the writer thread only. */
 static gboolean recording_active = TRUE;
 static gint64 last_written_us    = 0;
 
@@ -347,7 +353,6 @@ static void nap(guint ms) {
  * maintenance). Capture then reopens the stream instead of exiting, so storage and the API stay up. */
 static gpointer capture_thread(gpointer data) {
     (void)data;
-    TrackWriter* writer = track_writer(TRACK_VIDEO);
     LiveRing* ring      = track_ring(TRACK_VIDEO);
     guint failures      = 0;
     while (g_atomic_int_get(&running)) {
@@ -390,10 +395,40 @@ static gpointer capture_thread(gpointer data) {
         if (!f)
             continue;
         account(f);
-        record_frame(writer, ring, f);
+        /* The card is written on its own thread, so a slow card never holds up live video. */
+        if (g_async_queue_length(write_queue) < WRITE_QUEUE_MAX) {
+            g_async_queue_push(write_queue, live_frame_ref(f));
+        } else {
+            if (g_atomic_int_compare_and_exchange(&write_gap, 0, 1))
+                syslog(LOG_WARNING, "The SD card is more than 30 s behind; dropping video until it catches up");
+            g_mutex_lock(&stats_lock);
+            stats.write_dropped++;
+            g_mutex_unlock(&stats_lock);
+        }
         live_ring_push(ring, f);
     }
     close_stream();
+    return NULL;
+}
+
+static gpointer writer_thread_main(gpointer data) {
+    (void)data;
+    TrackWriter* writer = track_writer(TRACK_VIDEO);
+    LiveRing* ring      = track_ring(TRACK_VIDEO);
+    for (;;) {
+        LiveFrame* f = g_async_queue_timeout_pop(write_queue, 200 * 1000);
+        if (!f) {
+            if (!g_atomic_int_get(&running))
+                break; /* capture has stopped and everything queued is written */
+            continue;
+        }
+        if (g_atomic_int_compare_and_exchange(&write_gap, 1, 0)) {
+            writer_finish_segment(writer); /* the writer resumes at the next keyframe */
+            syslog(LOG_INFO, "SD card caught up; recording resumes at the next keyframe");
+        }
+        record_frame(writer, ring, f);
+        live_frame_unref(f);
+    }
     return NULL;
 }
 
@@ -403,7 +438,9 @@ gboolean video_start(const VideoConfig* cfg, GMainLoop* loop) {
     g_mutex_unlock(&config_lock);
     main_loop = loop;
     g_atomic_int_set(&running, 1);
-    thread = g_thread_new("video", capture_thread, NULL);
+    write_queue   = g_async_queue_new();
+    writer_thread = g_thread_new("video-writer", writer_thread_main, NULL);
+    thread        = g_thread_new("video", capture_thread, NULL);
     return TRUE;
 }
 
@@ -412,6 +449,17 @@ void video_stop(void) {
     if (thread) {
         g_thread_join(thread);
         thread = NULL;
+    }
+    if (writer_thread) {
+        g_thread_join(writer_thread); /* drains the queue first */
+        writer_thread = NULL;
+    }
+    if (write_queue) {
+        LiveFrame* left;
+        while ((left = g_async_queue_try_pop(write_queue)))
+            live_frame_unref(left);
+        g_async_queue_unref(write_queue);
+        write_queue = NULL;
     }
 }
 

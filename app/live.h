@@ -20,6 +20,7 @@ void live_ring_free(LiveRing* r);
 
 /* New frame with one reference; the caller fills data[0..size). */
 LiveFrame* live_frame_new(gint64 ts_us, guint32 flags, guint32 size);
+LiveFrame* live_frame_ref(LiveFrame* f);
 void live_frame_unref(LiveFrame* f);
 
 /* Takes over the caller's reference. */

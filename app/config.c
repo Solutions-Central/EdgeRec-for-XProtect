@@ -13,7 +13,7 @@
 
 const gchar* const config_keys[] = {"codec", "resolution", "fps", "zipstream", "gop_mode", "gop_length", "max_gop",
                                     "bitrate_control", "bitrate_kbps", "compression", "h264_profile",
-                                    "recording", "pre_buffer_s", "post_buffer_s", NULL};
+                                    "recording", "pre_buffer_s", "post_buffer_s", "live_align", NULL};
 
 /* "recording": index = TRIGGER_* mask when objects-only, 0 = continuous. */
 static const gchar* const recording_names[] = {"continuous", "people", "vehicles", "people_vehicles"};
@@ -40,6 +40,7 @@ void config_defaults(VideoConfig* cfg) {
     cfg->rec.trigger_mask = TRIGGER_PEOPLE | TRIGGER_VEHICLES;
     cfg->rec.pre_s        = 3;
     cfg->rec.post_s       = 5;
+    cfg->live_align       = TRUE;
 }
 
 static gboolean parse_uint(const gchar* value, guint min, guint max, guint* out) {
@@ -131,6 +132,13 @@ gboolean config_set(VideoConfig* cfg, const gchar* key, const gchar* value, GStr
     } else if (g_strcmp0(key, "post_buffer_s") == 0) {
         if (!parse_uint(value, 0, 120, &cfg->rec.post_s))
             goto bad;
+    } else if (g_strcmp0(key, "live_align") == 0) {
+        if (g_ascii_strcasecmp(value, "auto") == 0)
+            cfg->live_align = TRUE;
+        else if (g_ascii_strcasecmp(value, "off") == 0)
+            cfg->live_align = FALSE;
+        else
+            goto bad;
     } else {
         g_string_append_printf(err, "unknown setting '%s'; ", key);
         return FALSE;
@@ -179,6 +187,7 @@ void config_append_json(GString* j, const VideoConfig* cfg) {
                            recording_names[cfg->rec.objects_only ? MIN(cfg->rec.trigger_mask, 3u) : 0u],
                            cfg->rec.pre_s,
                            cfg->rec.post_s);
+    g_string_append_printf(j, ",\"live_align\":\"%s\"", cfg->live_align ? "auto" : "off");
 }
 
 void config_load(VideoConfig* cfg) {

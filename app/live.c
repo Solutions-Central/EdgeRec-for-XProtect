@@ -42,6 +42,11 @@ LiveFrame* live_frame_new(gint64 ts_us, guint32 flags, guint32 size) {
     return f;
 }
 
+LiveFrame* live_frame_ref(LiveFrame* f) {
+    g_atomic_int_inc(&f->refs);
+    return f;
+}
+
 void live_frame_unref(LiveFrame* f) {
     if (f && g_atomic_int_dec_and_test(&f->refs))
         g_free(f);

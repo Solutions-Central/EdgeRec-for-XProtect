@@ -6,6 +6,7 @@
 #include <syslog.h>
 
 #include "activity.h"
+#include "align.h"
 #include "civetweb.h"
 #include "common.h"
 #include "config.h"
@@ -76,7 +77,7 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     g_string_append_printf(j,
                            "\"video\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
                            "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT ","
-                           "\"recording\":%s,\"settings_refused\":%s},",
+                           "\"recording\":%s,\"settings_refused\":%s,\"write_dropped\":%" G_GUINT64_FORMAT "},",
                            vs.codec == ERS_CODEC_H265 ? "h265" : "h264",
                            vs.width,
                            vs.height,
@@ -85,7 +86,17 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
                            vs.frames,
                            vs.keyframes,
                            vs.recording ? "true" : "false",
-                           vs.settings_refused ? "true" : "false");
+                           vs.settings_refused ? "true" : "false",
+                           vs.write_dropped);
+    gint64 meta_lag_us = 0, live_delay_us = 0;
+    guint align_samples = 0;
+    align_stats(&meta_lag_us, &live_delay_us, &align_samples);
+    g_string_append_printf(j,
+                           "\"live\":{\"metadata_delay_ms\":%" G_GINT64_FORMAT ",\"video_delay_ms\":%" G_GINT64_FORMAT
+                           ",\"samples\":%u},",
+                           meta_lag_us / 1000,
+                           live_delay_us / 1000,
+                           align_samples);
     g_string_append_printf(j,
                            "\"storage\":{\"open\":%s,\"disk_total\":%" G_GUINT64_FORMAT ",\"disk_free\":%" G_GUINT64_FORMAT
                            ",\"deleted_segments\":%" G_GUINT64_FORMAT "},\"tracks\":{",
@@ -326,6 +337,22 @@ static gboolean send_record(struct mg_connection* conn, gint64 ts_us, guint32 fl
     return size == 0 || mg_send_chunk(conn, (const char*)data, size) > 0;
 }
 
+/* Waits until capture time + the live alignment delay. FALSE if the app is stopping. */
+static gboolean hold_frame(gint64 ts_us) {
+    gint64 delay = align_live_delay_us();
+    if (delay <= 0)
+        return TRUE;
+    gint64 due = MIN(ts_us + delay, g_get_real_time() + 2 * G_USEC_PER_SEC); /* bounded against clock steps */
+    for (;;) {
+        if (g_atomic_int_get(&stopping))
+            return FALSE;
+        gint64 wait = due - g_get_real_time();
+        if (wait <= 0)
+            return TRUE;
+        g_usleep((gulong)MIN(wait, (gint64)(100 * 1000)));
+    }
+}
+
 /* GET live?track= -> chunked stream: segment header (start 0), then records as they arrive.
  * Video starts at the newest keyframe. Idle streams get an empty heartbeat record every 2 s. */
 static int h_live(struct mg_connection* conn, void* cbdata) {
@@ -375,6 +402,11 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
             if (!send_record(conn, g_get_real_time(), ERS_FLAG_HEARTBEAT, NULL, 0))
                 break;
             continue;
+        }
+        /* Line up live boxes: after the first picture, send each frame only once its scene metadata is out. */
+        if (t == TRACK_VIDEO && sent_records > 0 && !hold_frame(f->ts_us)) {
+            live_frame_unref(f);
+            break;
         }
         gboolean sent = send_record(conn, f->ts_us, f->flags, f->data, f->size);
         seq           = f->seq + 1;

@@ -10,6 +10,7 @@
 #include <time.h>
 
 #include "activity.h"
+#include "align.h"
 #include "common.h"
 #include "tracks.h"
 #include "video.h"
@@ -70,10 +71,14 @@ static void on_message(const mdb_message_t* message, void* user_data) {
         activity_note(utc_us, kinds); /* empty frames close a period */
     }
 
-    writer_append(track_writer(sub->track), utc_us, ERS_FLAG_KEY, payload->data, size);
+    if (sub->track == TRACK_SCENE)
+        align_note_meta(g_get_monotonic_time() - mono_us);
+
+    /* Live first, then the card, so a slow card never delays live metadata. */
     LiveFrame* f = live_frame_new(utc_us, ERS_FLAG_KEY, size);
     memcpy(f->data, payload->data, size);
     live_ring_push(track_ring(sub->track), f);
+    writer_append(track_writer(sub->track), utc_us, ERS_FLAG_KEY, payload->data, size);
 }
 
 static void on_subscribed(const mdb_error_t* error, void* user_data) {

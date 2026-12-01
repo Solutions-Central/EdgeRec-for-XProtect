@@ -37,6 +37,24 @@ namespace Edgerec.Probe
             var credential = new NetworkCredential(login.Substring(0, colon), login.Substring(colon + 1));
             using var client = new EdgerecClient(new Uri("http://" + args[0] + "/"), credential);
 
+            int latencyArg = Array.IndexOf(args, "--latency");
+            if (latencyArg >= 0)
+            {
+                int seconds = latencyArg + 1 < args.Length && int.TryParse(args[latencyArg + 1], out int s) ? s : 60;
+                Latency(client, seconds);
+                return 0;
+            }
+
+            int playbackArg = Array.IndexOf(args, "--playback");
+            if (playbackArg >= 0)
+            {
+                // --playback <seconds> [<local time, e.g. 2026-11-29T12:00:00>]
+                int seconds = playbackArg + 1 < args.Length && int.TryParse(args[playbackArg + 1], out int s) ? s : 60;
+                DateTime? at = playbackArg + 2 < args.Length && DateTime.TryParse(args[playbackArg + 2], out DateTime d) ? d.ToUniversalTime() : (DateTime?)null;
+                Playback(client, seconds, at);
+                return 0;
+            }
+
             int compareArg = Array.IndexOf(args, "--onvif-compare");
             if (compareArg >= 0)
             {
@@ -267,6 +285,162 @@ namespace Edgerec.Probe
         }
 
         /// <summary>NAL unit types in an Annex-B access unit, e.g. "VPS SPS PPS IDR x3".</summary>
+        /// <summary>
+        /// Watches the live video and scene metadata together. For each second prints how far behind capture each one
+        /// arrives (median and worst), the longest gap between video frames, and whether the camera was recording.
+        /// </summary>
+        private static void Latency(EdgerecClient client, int seconds)
+        {
+            EdgeStatus first = client.GetStatus();
+            long offset = 0; // camera clock - local clock, from the smallest round trip of a few tries
+            long best = long.MaxValue;
+            for (int i = 0; i < 5; i++)
+            {
+                long t0 = EdgeTime.ToMicros(DateTime.UtcNow);
+                EdgeStatus st = client.GetStatus();
+                long t1 = EdgeTime.ToMicros(DateTime.UtcNow);
+                if (t1 - t0 < best)
+                {
+                    best = t1 - t0;
+                    offset = st.NowMicros - (t0 + t1) / 2;
+                }
+            }
+
+            Console.WriteLine($"edgerec {first.Version}; camera clock - local = {offset / 1000} ms (+/- {best / 2000} ms)");
+            var samples = new System.Collections.Concurrent.ConcurrentQueue<(EdgeTrack Track, long Arrival, long Ts, int Size, bool Key)>();
+            var stop = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(seconds + 2));
+            void Reader(EdgeTrack track)
+            {
+                using LiveStream live = client.OpenLive(track);
+                while (!stop.IsCancellationRequested)
+                {
+                    ErsRecord? r = live.Next();
+                    if (r == null) break;
+                    if (r.IsHeartbeat) continue;
+                    samples.Enqueue((track, EdgeTime.ToMicros(DateTime.UtcNow) + offset, r.Micros, r.Data.Length, r.IsKey));
+                }
+            }
+
+            var threads = new[] { EdgeTrack.Video, EdgeTrack.Scene }
+                .Select(t => new System.Threading.Thread(() => Reader(t)) { IsBackground = true }).ToArray();
+            foreach (var t in threads) t.Start();
+            var recording = new Dictionary<long, bool>();
+            var sw = Stopwatch.StartNew();
+            while (sw.Elapsed < TimeSpan.FromSeconds(seconds))
+            {
+                System.Threading.Thread.Sleep(500);
+                try
+                {
+                    recording[(EdgeTime.ToMicros(DateTime.UtcNow) + offset) / 1_000_000] = client.GetStatus().Recording;
+                }
+                catch (Exception)
+                {
+                    // the status poll is only a hint
+                }
+            }
+
+            stop.Cancel();
+            var all = samples.ToArray();
+            var video = all.Where(x => x.Track == EdgeTrack.Video).ToArray();
+            var scene = all.Where(x => x.Track == EdgeTrack.Scene).ToArray();
+            static long Pct(IEnumerable<long> v, double p)
+            {
+                long[] a = v.OrderBy(x => x).ToArray();
+                return a.Length == 0 ? 0 : a[Math.Min(a.Length - 1, (int)(p * a.Length))];
+            }
+
+            Console.WriteLine("second   rec  video lag med/max ms  gap max ms  frames   scene lag med/max ms  docs");
+            long startSec = video.Length > 0 ? video.Min(x => x.Arrival) / 1_000_000 : 0;
+            for (long sec = startSec; sec < startSec + seconds; sec++)
+            {
+                var v = video.Where(x => x.Arrival / 1_000_000 == sec).ToArray();
+                var m = scene.Where(x => x.Arrival / 1_000_000 == sec).ToArray();
+                if (v.Length == 0 && m.Length == 0) continue;
+                long gap = 0;
+                var before = video.Where(x => x.Arrival < sec * 1_000_000).Select(x => x.Arrival).DefaultIfEmpty(0).Max();
+                long prev = before;
+                foreach (var x in v)
+                {
+                    if (prev > 0) gap = Math.Max(gap, x.Arrival - prev);
+                    prev = x.Arrival;
+                }
+
+                string rec = recording.TryGetValue(sec, out bool on) ? (on ? "yes" : "no ") : " ? ";
+                Console.WriteLine($"{EdgeTime.ToUtc(sec * 1_000_000):HH:mm:ss}  {rec}  {Pct(v.Select(x => x.Arrival - x.Ts), 0.5) / 1000,7}/{(v.Length == 0 ? 0 : v.Max(x => x.Arrival - x.Ts)) / 1000,-7}      {gap / 1000,7}  {v.Length,6}   {Pct(m.Select(x => x.Arrival - x.Ts), 0.5) / 1000,9}/{(m.Length == 0 ? 0 : m.Max(x => x.Arrival - x.Ts)) / 1000,-7}  {m.Length,5}");
+            }
+
+            void Summary(string name, (EdgeTrack Track, long Arrival, long Ts, int Size, bool Key)[] xs)
+            {
+                if (xs.Length == 0)
+                {
+                    Console.WriteLine($"{name}: nothing arrived");
+                    return;
+                }
+
+                var lag = xs.Select(x => x.Arrival - x.Ts).ToArray();
+                Console.WriteLine($"{name}: {xs.Length} records, lag median {Pct(lag, 0.5) / 1000} ms, p95 {Pct(lag, 0.95) / 1000} ms, max {lag.Max() / 1000} ms");
+            }
+
+            Summary("video", video);
+            Summary("scene", scene);
+            var gaps = video.Zip(video.Skip(1), (a, b) => b.Arrival - a.Arrival).ToArray();
+            if (gaps.Length > 0)
+                Console.WriteLine($"video arrival gaps: median {Pct(gaps, 0.5) / 1000} ms, p99 {Pct(gaps, 0.99) / 1000} ms, max {gaps.Max() / 1000} ms; gaps over 250 ms: {gaps.Count(g => g > 250_000)}");
+        }
+
+        /// <summary>
+        /// Plays recorded video the way the driver's playback manager does (move, then read a group and look up the
+        /// next and previous ones) and reports how long each group takes to fetch against how long it plays.
+        /// </summary>
+        private static void Playback(EdgerecClient client, int seconds, DateTime? at)
+        {
+            var nav = new RecordingNavigator(client, EdgeTrack.Video);
+            long start;
+            if (at.HasValue)
+            {
+                start = EdgeTime.ToMicros(at.Value);
+            }
+            else
+            {
+                long now = client.GetStatus().NowMicros;
+                IReadOnlyList<TimeRange> ranges = client.GetRanges(EdgeTrack.Video, now - 3_600_000_000L * 6, now, 1500);
+                TimeRange? last = ranges.LastOrDefault();
+                if (last == null)
+                {
+                    Console.WriteLine("no video in the last 6 h");
+                    return;
+                }
+
+                start = last.StartMicros;
+            }
+
+            var sw = Stopwatch.StartNew();
+            Gop? g = nav.AtOrAfter(start);
+            Console.WriteLine($"first group found in {sw.ElapsedMilliseconds} ms");
+            long played = 0, fetchTotal = 0, bytes = 0;
+            int groups = 0, slow = 0;
+            Console.WriteLine("group start (local)      frames  KB      plays ms  fetch ms");
+            while (g != null && played < seconds * 1_000_000L)
+            {
+                sw.Restart();
+                Gop? next = nav.After(g.StartMicros);
+                nav.Before(g.StartMicros);
+                long fetch = sw.ElapsedMilliseconds;
+                long dur = (next != null && next.StartMicros - g.EndMicros < 1_000_000 ? next.StartMicros : g.EndMicros + 66_000) - g.StartMicros;
+                int size = g.Frames.Sum(f => f.Data.Length);
+                Console.WriteLine($"{EdgeTime.ToUtc(g.StartMicros).ToLocalTime():yyyy-MM-dd HH:mm:ss.fff}  {g.Frames.Count,6}  {size / 1024,6}  {dur / 1000,8}  {fetch,8}");
+                played += dur;
+                fetchTotal += fetch;
+                bytes += size;
+                groups++;
+                if (fetch * 1000 > dur) slow++;
+                g = next;
+            }
+
+            Console.WriteLine($"{groups} groups, {played / 1e6:F1} s of video, {bytes / 1048576.0:F1} MB, fetched in {fetchTotal / 1000.0:F1} s " +
+                $"({(fetchTotal == 0 ? 0 : played / 1000.0 / fetchTotal):F1}x real time); groups slower than real time: {slow}");
+        }
+
         private static string NalSummary(byte[] au, bool h265)
         {
             var names = new List<string>();

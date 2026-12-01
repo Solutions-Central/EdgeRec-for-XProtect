@@ -30,6 +30,7 @@ typedef struct {
     guint bitrate_kbps; /* MBR: maximum, ABR: target; 0 = none */
     guint compression;  /* Axis compression 0..100 */
     guint h264_profile; /* VdoH264Profile: 0 baseline, 1 main, 2 high */
+    gboolean live_align; /* hold live video so scene metadata reaches clients first (see align.h) */
 } VideoConfig;
 
 typedef struct {
@@ -42,6 +43,7 @@ typedef struct {
     guint64 keyframes;
     gboolean settings_refused; /* the camera refused the configured settings; running on its defaults */
     gboolean recording;        /* video is being written now (always, in continuous mode) */
+    guint64 write_dropped;     /* frames not written because the card fell more than 30 s behind */
 } VideoStats;
 
 /* Starts capture. Stream problems are retried; the app keeps running. */

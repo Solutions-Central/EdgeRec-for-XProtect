@@ -1,0 +1,283 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Net;
+using System.Threading;
+using VideoOS.Platform;
+using VideoOS.Platform.Data;
+using VideoOS.Platform.Live;
+
+namespace Edgerec.XpCheck
+{
+    /// <summary>
+    /// Usage (on the XProtect server, as a Windows user with rights to the camera):
+    ///   list
+    ///   playback &lt;camera name or id&gt; &lt;local start time&gt; &lt;seconds&gt;
+    ///   live &lt;camera name or id&gt; &lt;seconds&gt;
+    ///   metalive &lt;metadata name or id&gt; &lt;seconds&gt;
+    /// </summary>
+    internal static class Program
+    {
+        private static int Main(string[] args)
+        {
+            if (args.Length == 0)
+            {
+                Console.Error.WriteLine("usage: list | playback <camera> <start> <seconds> | live <camera> <seconds> | metalive <metadata> <seconds>");
+                return 2;
+            }
+
+            var uri = new Uri("http://localhost/");
+            VideoOS.Platform.SDK.Environment.Initialize();
+            VideoOS.Platform.SDK.Media.Environment.Initialize();
+            VideoOS.Platform.SDK.Export.Environment.Initialize();
+            var cc = new CredentialCache { { uri, "Negotiate", CredentialCache.DefaultNetworkCredentials } };
+            VideoOS.Platform.SDK.Environment.AddServer(false, uri, cc, false);
+            VideoOS.Platform.SDK.Environment.Login(uri, new Guid("5d3c8e21-9b47-4f0a-8c6e-1a2b3c4d5e6f"), "Edgerec.XpCheck", "1.0", "edgerec", false);
+            if (!VideoOS.Platform.SDK.Environment.IsLoggedIn(uri))
+            {
+                Console.Error.WriteLine("login failed");
+                return 1;
+            }
+
+            try
+            {
+                switch (args[0])
+                {
+                    case "list":
+                        foreach (Item i in All(Kind.Camera).Concat(All(Kind.Metadata)))
+                            Console.WriteLine($"{KindName(i.FQID.Kind),-9} {i.FQID.ObjectId}  {i.Name}");
+                        return 0;
+                    case "playback":
+                        return Playback(Find(Kind.Camera, args[1]), DateTime.Parse(args[2]).ToUniversalTime(), int.Parse(args[3]));
+                    case "live":
+                        return Live(Find(Kind.Camera, args[1]), int.Parse(args[2]));
+                    case "metalive":
+                        return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
+                    default:
+                        Console.Error.WriteLine("unknown command " + args[0]);
+                        return 2;
+                }
+            }
+            finally
+            {
+                VideoOS.Platform.SDK.Environment.Logout();
+            }
+        }
+
+        private static string KindName(Guid kind) => kind == Kind.Camera ? "camera" : kind == Kind.Metadata ? "metadata" : kind.ToString();
+
+        private static IEnumerable<Item> All(Guid kind)
+        {
+            var result = new List<Item>();
+            void Walk(IEnumerable<Item> items)
+            {
+                foreach (Item i in items)
+                {
+                    if (i.FQID.Kind == kind && i.FQID.FolderType == FolderType.No) result.Add(i);
+                    if (i.FQID.FolderType != FolderType.No) Walk(i.GetChildren());
+                }
+            }
+
+            Walk(Configuration.Instance.GetItemsByKind(kind));
+            return result.GroupBy(i => i.FQID.ObjectId).Select(g => g.First());
+        }
+
+        private static Item Find(Guid kind, string nameOrId)
+        {
+            Item item = All(kind).FirstOrDefault(i => i.FQID.ObjectId.ToString().StartsWith(nameOrId, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(i.Name, nameOrId, StringComparison.OrdinalIgnoreCase));
+            if (item == null) throw new ArgumentException("not found: " + nameOrId);
+            Console.WriteLine($"{KindName(kind)} {item.Name} ({item.FQID.ObjectId})");
+            return item;
+        }
+
+        /// <summary>One frame inside a GenericByteData block (big-endian 32/36-byte header, then the payload).</summary>
+        private struct Frame
+        {
+            public DateTime Picture;
+            public DateTime Sync;
+            public int Codec;
+            public int Flags;
+            public int Size;
+            public int Seq;
+        }
+
+        private static List<Frame> Parse(byte[] content)
+        {
+            var frames = new List<Frame>();
+            int off = 0;
+            while (content != null && off + 32 <= content.Length)
+            {
+                int total = (content[off + 2] << 24) | (content[off + 3] << 16) | (content[off + 4] << 8) | content[off + 5];
+                if (total < 32 || off + total > content.Length) break;
+                frames.Add(new Frame
+                {
+                    Codec = (content[off + 6] << 8) | content[off + 7],
+                    Seq = (content[off + 8] << 8) | content[off + 9],
+                    Flags = (content[off + 10] << 8) | content[off + 11],
+                    Sync = Ms(content, off + 12),
+                    Picture = Ms(content, off + 20),
+                    Size = total,
+                });
+                off += total;
+            }
+
+            return frames;
+        }
+
+        private static DateTime Ms(byte[] b, int off)
+        {
+            long v = 0;
+            for (int i = 0; i < 8; i++) v = (v << 8) | b[off + i];
+            return new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc).AddMilliseconds(v);
+        }
+
+        private static int _dumped;
+
+        private static List<Frame> Frames(object o)
+        {
+            var list = new List<Frame>();
+            if (o is RawVideoSourceDataList l)
+            {
+                foreach (RawVideoSourceData x in l.List ?? new List<RawVideoSourceData>()) list.AddRange(Parse(x.Content));
+                l.Dispose();
+                return list;
+            }
+            if (o is RawVideoSourceData d)
+            {
+                if (_dumped++ == 0 && d.Content != null)
+                    Console.WriteLine($"content {d.Content.Length} bytes, starts {BitConverter.ToString(d.Content, 0, Math.Min(40, d.Content.Length))}");
+                list.AddRange(Parse(d.Content));
+            }
+            else if (o is System.Collections.IEnumerable e)
+            {
+                foreach (object x in e)
+                    if (x is RawVideoSourceData dx) list.AddRange(Parse(dx.Content));
+            }
+
+            return list;
+        }
+
+        private static int Playback(Item camera, DateTime start, int seconds)
+        {
+            var src = new RawVideoSource(camera);
+            src.Init();
+            var sw = Stopwatch.StartNew();
+            bool moved = src.GoToWithResult(start, VideoOS.Platform.Messaging.PlaybackPlayModeData.Forward);
+            Console.WriteLine($"GoTo {start.ToLocalTime():HH:mm:ss.fff}: {moved} in {sw.ElapsedMilliseconds} ms");
+            sw.Restart();
+            DateTime end = start.AddSeconds(seconds);
+            DateTime? lastPicture = null;
+            int calls = 0, frames = 0, gaps = 0, back = 0;
+            long totalMs = 0;
+            Console.WriteLine("call    ms  frames  first picture  last picture  gap before  codec  flags");
+            object o = src.Get(start);
+            while (o != null)
+            {
+                calls++;
+                long ms = sw.ElapsedMilliseconds;
+                totalMs += ms;
+                if (calls == 1) Console.WriteLine("result type: " + o.GetType().FullName);
+                List<Frame> list = Frames(o);
+                if (list.Count == 0)
+                {
+                    Console.WriteLine($"{calls,4} {ms,5}  (no frames)");
+                }
+                else
+                {
+                    DateTime first = list[0].Picture, last = list[list.Count - 1].Picture;
+                    double gap = lastPicture.HasValue ? (first - lastPicture.Value).TotalMilliseconds : 0;
+                    if (lastPicture.HasValue && gap > 150) gaps++;
+                    if (lastPicture.HasValue && gap <= 0) back++;
+                    for (int i = 1; i < list.Count; i++)
+                    {
+                        double g = (list[i].Picture - list[i - 1].Picture).TotalMilliseconds;
+                        if (g > 150)
+                        {
+                            gaps++;
+                            Console.WriteLine($"      inner gap {g:F0} ms at {list[i].Picture.ToLocalTime():HH:mm:ss.fff}");
+                        }
+
+                        if (g <= 0) back++;
+                    }
+
+                    Console.WriteLine($"{calls,4} {ms,5}  {list.Count,6}  {first.ToLocalTime():HH:mm:ss.fff}   {last.ToLocalTime():HH:mm:ss.fff}  {gap,10:F0}  0x{list[0].Codec:X4} 0x{list[0].Flags:X4}");
+                    frames += list.Count;
+                    lastPicture = last;
+                    if (last >= end) break;
+                }
+
+                if (calls > 500) break;
+                sw.Restart();
+                o = src.GetNext();
+            }
+
+            Console.WriteLine($"{calls} calls, {frames} frames, {totalMs} ms total; gaps over 150 ms: {gaps}; out of order: {back}");
+            src.Close();
+            return 0;
+        }
+
+        private static int Live(Item camera, int seconds)
+        {
+            var src = new RawLiveSource(camera);
+            var samples = new List<(long Arrival, DateTime Picture, int Flags, int Size)>();
+            var sw = Stopwatch.StartNew();
+            DateTime t0 = DateTime.UtcNow;
+            long firstMs = -1;
+            src.LiveContentEvent += (s, e) =>
+            {
+                if (!(e is LiveContentRawEventArgs a) || a.LiveContent == null) return;
+                long now = sw.ElapsedMilliseconds;
+                lock (samples)
+                {
+                    foreach (Frame f in Parse(a.LiveContent.Content)) samples.Add((now, f.Picture, f.Flags, f.Size));
+                }
+
+                if (firstMs < 0) firstMs = now;
+                a.LiveContent.Dispose();
+            };
+            src.Init();
+            src.LiveModeStart = true;
+            Thread.Sleep(seconds * 1000);
+            src.LiveModeStart = false;
+            src.Close();
+            Console.WriteLine($"first frame after {firstMs} ms; {samples.Count} frames in {seconds} s");
+            if (samples.Count < 2) return 1;
+            var lag = samples.Select(x => (t0.AddMilliseconds(x.Arrival) - x.Picture).TotalMilliseconds).OrderBy(x => x).ToArray();
+            var gaps = samples.Zip(samples.Skip(1), (a, b) => (double)(b.Arrival - a.Arrival)).OrderBy(x => x).ToArray();
+            var pgaps = samples.Zip(samples.Skip(1), (a, b) => (b.Picture - a.Picture).TotalMilliseconds).ToArray();
+            Console.WriteLine($"arrival - picture time (server clock vs camera clock): median {lag[lag.Length / 2]:F0} ms, p95 {lag[(int)(lag.Length * 0.95)]:F0}, max {lag.Last():F0}");
+            Console.WriteLine($"arrival gaps: median {gaps[gaps.Length / 2]:F0} ms, p99 {gaps[(int)(gaps.Length * 0.99)]:F0}, max {gaps.Last():F0}; over 250 ms: {gaps.Count(g => g > 250)}");
+            Console.WriteLine($"picture time gaps over 150 ms: {pgaps.Count(g => g > 150)}; out of order: {pgaps.Count(g => g <= 0)}; keyframes: {samples.Count(x => (x.Flags & 1) != 0)}");
+            return 0;
+        }
+
+        private static int MetaLive(Item metadata, int seconds)
+        {
+            var src = new MetadataLiveSource(metadata);
+            var lags = new List<double>();
+            var sw = Stopwatch.StartNew();
+            long firstMs = -1;
+            src.LiveContentEvent += (s, e) =>
+            {
+                dynamic a = e;
+                if (a.Content == null) return;
+                DateTime begin = a.BeginTime;
+                lock (lags) lags.Add((DateTime.UtcNow - begin.ToUniversalTime()).TotalMilliseconds);
+                if (firstMs < 0) firstMs = sw.ElapsedMilliseconds;
+            };
+            src.ErrorEvent += (s, e) => Console.WriteLine("error: " + e);
+            src.Init();
+            src.LiveModeStart = true;
+            Thread.Sleep(seconds * 1000);
+            src.LiveModeStart = false;
+            src.Close();
+            Console.WriteLine($"first metadata after {firstMs} ms; {lags.Count} packets in {seconds} s");
+            if (lags.Count == 0) return 1;
+            var l = lags.OrderBy(x => x).ToArray();
+            Console.WriteLine($"arrival - metadata time: median {l[l.Length / 2]:F0} ms, p95 {l[(int)(l.Length * 0.95)]:F0}, max {l.Last():F0}");
+            return 0;
+        }
+    }
+}

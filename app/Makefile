@@ -1,5 +1,5 @@
 PROG = edgerec
-SRCS = edgerec.c common.c config.c segstore.c writer.c live.c tracks.c video.c meta.c activity.c api.c
+SRCS = edgerec.c common.c config.c segstore.c writer.c live.c tracks.c video.c meta.c activity.c align.c api.c
 PKGS = glib-2.0 gio-2.0 vdostream axstorage mdb
 
 CIVETWEB_DIR ?= /opt/build/civetweb

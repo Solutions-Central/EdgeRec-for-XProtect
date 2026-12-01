@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("Edgerec.Probe")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Release")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("0.1.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+3e652ef0074df7ad251e815939e38b307fd90c07")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("0.1.0+c8cec53cb259627e2b86a1818f340022d735bf46")]
 [assembly: System.Reflection.AssemblyProductAttribute("edgerec for Milestone XProtect")]
 [assembly: System.Reflection.AssemblyTitleAttribute("Edgerec.Probe")]
 [assembly: System.Reflection.AssemblyVersionAttribute("0.1.0.0")]

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using Edgerec.Client;
@@ -20,6 +21,10 @@ namespace EdgerecDriver
         private readonly object _lock = new object();
         private readonly Dictionary<Guid, Session> _sessions = new Dictionary<Guid, Session>();
         private readonly HashSet<SequenceType> _sequenceTypesSeen = new HashSet<SequenceType>();
+
+        /// <summary>A file named "trace.on" next to the driver logs every playback call XProtect makes.</summary>
+        private static readonly bool TraceOn =
+            File.Exists(Path.Combine(Path.GetDirectoryName(typeof(EdgerecPlaybackManager).Assembly.Location) ?? ".", "trace.on"));
 
         public EdgerecPlaybackManager(EdgerecContainer container)
             : base(container)
@@ -44,13 +49,15 @@ namespace EdgerecDriver
             };
             Guid id = Guid.NewGuid();
             lock (_lock) _sessions[id] = session;
-            Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "playback session {0} opened for {1} (not an error)", id, EdgeTracks.Name(track));
+            if (TraceOn) Trace(id, "Create " + EdgeTracks.Name(track));
+            else Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "playback session {0} opened for {1} (not an error)", id, EdgeTracks.Name(track));
             return id;
         }
 
         public override void Destroy(Guid playbackId)
         {
             lock (_lock) _sessions.Remove(playbackId);
+            Trace(playbackId, "Destroy");
         }
 
         public override ICollection<SequenceEntry> GetSequences(Guid playbackId, SequenceType sequenceType, DateTime dateTime,
@@ -75,30 +82,40 @@ namespace EdgerecDriver
             if (containing != null) result.Add(Entry(containing));
             result.AddRange(ranges.Where(r => r.EndMicros < t).OrderByDescending(r => r.StartMicros).Take(Math.Max(0, maxCountBefore)).Select(Entry));
             result.AddRange(ranges.Where(r => r.StartMicros > t).OrderBy(r => r.StartMicros).Take(Math.Max(0, maxCountAfter)).Select(Entry));
+            Trace(playbackId, $"GetSequences {sequenceType} at {T(dateTime)} -{maxTimeBefore}/{maxCountBefore} +{maxTimeAfter}/{maxCountAfter} -> {result.Count}");
             return result;
         }
 
         public override bool MoveTo(Guid playbackId, DateTime dateTime, MoveCriteria moveCriteria)
         {
             Session s = Get(playbackId);
+
+            // XProtect keeps times in whole milliseconds; the camera's frame times have microseconds. A request for
+            // time T means the millisecond T, so a group starting at T.123456 is "at" T. Without this, "after the
+            // group I just read" (sent as its keyframe time, cut to the millisecond) found the same group again,
+            // and forward playback stalled at every group boundary.
             long t = EdgeTime.ToMicros(dateTime);
+            long msStart = t - (((t % 1000) + 1000) % 1000);
+            long msEnd = msStart + 999;
             Gop g;
             switch (moveCriteria)
             {
                 case MoveCriteria.After:
-                    g = s.Navigator.After(t);
+                    g = s.Navigator.After(msEnd);
                     break;
                 case MoveCriteria.AtOrAfter:
-                    g = s.Navigator.AtOrAfter(t);
+                    g = s.Navigator.AtOrBefore(msEnd);
+                    if (g == null || g.EndMicros < msStart) g = s.Navigator.After(msEnd);
                     break;
                 case MoveCriteria.Before:
-                    g = s.Navigator.Before(t);
+                    g = s.Navigator.Before(msStart);
                     break;
                 default:
-                    g = s.Navigator.AtOrBefore(t);
+                    g = s.Navigator.AtOrBefore(msEnd);
                     break;
             }
 
+            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {G(g)}");
             if (g == null) return false;
             s.Current = g;
             return true;
@@ -144,6 +161,7 @@ namespace EdgerecDriver
                     break;
             }
 
+            Trace(playbackId, $"Navigate {navigateCriteria} from {G(current)} -> {G(g)}");
             if (g == null) return false;
             s.Current = g;
             s.SequenceNumber += sequenceDelta;
@@ -192,16 +210,23 @@ namespace EdgerecDriver
                     }
                 }
 
-                if (frames.Count == 0) return null;
+                if (frames.Count == 0)
+                {
+                    Trace(playbackId, $"ReadData {G(g)} -> no frames");
+                    return null;
+                }
+
                 Gop next = s.Navigator.After(g.StartMicros);
                 Gop previous = s.Navigator.Before(g.StartMicros);
-                return new PlaybackReadResponse
+                var response = new PlaybackReadResponse
                 {
                     SequenceNumber = s.SequenceNumber,
                     Next = EdgeTime.ToUtc(next?.StartMicros ?? g.EndMicros + 1000),
                     Previous = EdgeTime.ToUtc(previous?.StartMicros ?? g.StartMicros - 1000),
                     Frames = frames.ToArray(),
                 };
+                Trace(playbackId, $"ReadData {G(g)} -> {frames.Count} frames, next {T(response.Next)}, previous {T(response.Previous)}");
+                return response;
             }
             catch (Exception ex)
             {
@@ -209,6 +234,17 @@ namespace EdgerecDriver
                 throw;
             }
         }
+
+        private static void Trace(Guid playbackId, string what)
+        {
+            if (TraceOn) Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "trace " + playbackId.ToString().Substring(0, 8) + " " + what.Replace("{", "(").Replace("}", ")"));
+        }
+
+        private static string T(long micros) => EdgeTime.ToUtc(micros).ToLocalTime().ToString("HH:mm:ss.fff");
+
+        private static string T(DateTime d) => d.ToLocalTime().ToString("HH:mm:ss.fff") + (d.Kind == DateTimeKind.Utc ? string.Empty : "(" + d.Kind + ")");
+
+        private static string G(Gop g) => g == null ? "none" : T(g.StartMicros) + ".." + T(g.EndMicros) + "/" + g.Frames.Count;
 
         private static SequenceEntry Entry(TimeRange r) => new SequenceEntry(EdgeTime.ToUtc(r.StartMicros), EdgeTime.ToUtc(r.EndMicros));
 

@@ -46,57 +46,31 @@ switch ($Action) {
     Api GET $Address | ConvertTo-Json -Depth 8
   }
   'ondemand' {
-    # Live feed on demand for every edgerec camera (no arguments):
-    # - group "edgerec cameras" holds them;
-    # - the Default Start Feed Rule keeps every OTHER camera's feed running (explicit list; re-run after adding cameras);
-    # - rule "edgerec: Live feed on demand" starts a feed when a client asks for live and stops it 10 s after the last leaves.
+    # Live feed on demand for every edgerec camera (no arguments). XProtect does this natively: the camera's feed stays
+    # enabled (Default Start Feed Rule) and its stream's live mode is "When needed", so the recording server opens the
+    # stream only while a client watches live (nothing else needs it: recording is off and server motion detection is
+    # off). A rule that starts the feed on "Live Client Feed Requested" does NOT work: the client's request is turned
+    # away before the feed starts and the stream is never opened (seen 2026-11-30).
     $edgerecDriver = '7c3f0b9e-4a21-4d6b-9e57-2f8a1c6d0e41'
     $defaultRule = 'e34e9353-e6f5-43ff-8e8f-d4a558159b2b'
-    $edgerec = @(); $others = @()
     foreach ($hw in @((Api GET 'hardware?disabled').array)) {
+      if ($hw.hardwareDriverPath.id -ne $edgerecDriver) { continue }
       foreach ($c in @((Api GET "hardware/$($hw.id)/cameras?disabled").array)) {
         if (-not $c) { continue }
-        if ($hw.hardwareDriverPath.id -eq $edgerecDriver) { $edgerec += $c } else { $others += $c }
+        foreach ($st in @((Api GET "cameras/$($c.id)/streams").array[0].stream)) {
+          $ok = if ($st.liveMode -eq 'WhenNeeded') { 'ok' } else { 'CHANGE TO "When needed" in Management Client (Streams tab)' }
+          "$($c.displayName): stream '$($st.displayName)' live mode $($st.liveMode) - $ok"
+        }
       }
     }
-    "edgerec cameras: $($edgerec.Count), other cameras: $($others.Count)"
-
-    $group = @((Api GET 'cameraGroups').array) | Where-Object { $_.displayName -eq 'edgerec cameras' } | Select-Object -First 1
-    if (-not $group) {
-      $r = Api POST 'cameraGroups' @{ name = 'edgerec cameras'; description = 'Cameras that record to their own SD card with edgerec. Live feed on demand.' }
-      $gid = if ($r.result.id) { $r.result.id } elseif ($r.data.id) { $r.data.id } else { $r.result.path.id }
-      "created group $gid"
-    } else { $gid = $group.id; "group exists: $gid" }
-    $members = @((Api GET "cameraGroups/$gid/cameras").array | ForEach-Object { $_.id })
-    foreach ($c in $edgerec) {
-      if ($members -contains $c.id) { continue }
-      Api POST "cameraGroups/$gid/cameras" @{ itemSelection = @{ type = 'cameras'; id = $c.id } } | Out-Null
-      "  added $($c.displayName)"
-    }
-
-    $rule = (Api GET "rules/$defaultRule").data
     $backup = 'C:\rsre\backup-default-start-feed-rule.json'
-    if (-not (Test-Path $backup)) { $rule | ConvertTo-Json -Depth 8 | Set-Content -Path $backup -Encoding UTF8; "saved original rule to $backup" }
-    $targets = @($others | ForEach-Object { @{ type = 'cameras'; id = $_.id } })
-    Api PATCH "rules/$defaultRule" @{ 'start.StartFeed.DeviceIds' = $targets } | Out-Null
-    "Default Start Feed Rule now targets $(@((Api GET "rules/$defaultRule").data.'start.StartFeed.DeviceIds').Count) camera(s), none of them edgerec"
-
-    $name = 'edgerec: Live feed on demand'
-    $existing = @((Api GET 'rules').array) | Where-Object { $_.displayName -eq $name } | Select-Object -First 1
-    $body = [ordered]@{
-      name = $name; description = 'Starts an edgerec camera''s live feed when a client asks for live video and stops it 10 s after the last client leaves. Recordings stay on the camera''s SD card.'
-      enabled = $true
-      startRuleType = 'Event'; startEventGroup = 'DevicePredefined'; startEventType = 'eeda47ff-4f3d-459e-8143-69896c7c74ad'
-      startEventSources = @(@{ type = 'cameraGroups'; id = $gid })
-      stopRuleType = 'Event'; stopEventGroup = 'DevicePredefined'; stopEventType = '66bdd008-b856-44b6-b385-b1f6c3f76f1b'
-      stopEventSources = @(@{ type = 'cameraGroups'; id = $gid })
-      always = $false; withinTimeProfile = $false; outsideTimeProfile = $false; timeOfDayBetween = $false; daysOfWeek = $false
-      withinWindow = $false; failoverActive = $false; failoverInactive = $false
-      startActions = 'StartFeed'; 'start.StartFeed.DeviceIds' = @(@{ type = 'cameras'; id = '11111111-1111-1111-1111-111111111111' })
-      stopActions = 'StopFeed'; 'stop.StopFeed.Delay' = 10
+    if (Test-Path $backup) {
+      $orig = Get-Content $backup -Raw | ConvertFrom-Json
+      Api PATCH "rules/$defaultRule" @{ 'start.StartFeed.DeviceIds' = @($orig.'start.StartFeed.DeviceIds' | ForEach-Object { @{ type = $_.type; id = $_.id } }) } | Out-Null
     }
-    if ($existing) { Api PATCH "rules/$($existing.id)" $body | Out-Null; "updated rule $($existing.id)" }
-    else { $r = Api POST 'rules' $body; "created rule: " + ($r | ConvertTo-Json -Depth 4 -Compress) }
+    "Default Start Feed Rule targets: " + ((@((Api GET "rules/$defaultRule").data.'start.StartFeed.DeviceIds') | ForEach-Object { "$($_.type) $($_.id)" }) -join ', ')
+    $legacy = @((Api GET 'rules').array) | Where-Object { $_.displayName -eq 'edgerec: Live feed on demand' } | Select-Object -First 1
+    if ($legacy) { Api PATCH "rules/$($legacy.id)" @{ enabled = $false } | Out-Null; "disabled the old rule 'edgerec: Live feed on demand' ($($legacy.id))" }
   }
   'nomotion' {
     # Address = camera id. Turns off the recording server's own motion detection for that camera.
