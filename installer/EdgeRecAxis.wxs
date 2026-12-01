@@ -8,11 +8,15 @@
     Management Client -> the same plug-in, for the EdgeRec node (restart the Management Client to see it).
   Build: installer\build-msi.ps1.
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
+     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
   <Package Name="XProtect EdgeRec Axis" Manufacturer="EdgeRec" Version="$(var.Version)"
            UpgradeCode="3f0a7c52-9b1e-4d2a-8c6f-5e4b2a1d9c73" Scope="perMachine" Compressed="yes" InstallerVersion="500">
     <SummaryInformation Description="XProtect EdgeRec Axis: recording on Axis cameras' SD cards for Milestone XProtect" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
+    <!-- Never restart the computer: these are XProtect servers. A file that is still locked is replaced at the next
+         restart the administrator chooses (msiexec then reports 3010). -->
+    <Property Id="REBOOT" Value="ReallySuppress" />
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPURLINFOABOUT" Value="https://github.com/Milestone-SEs/XProtect-EdgeRec-Axis" />
 
@@ -83,6 +87,15 @@
       <ComponentGroupRef Id="PluginFiles" />
       <Level Value="0" Condition="NOT (EVENTSERVER OR MANAGEMENTCLIENT)" />
     </Feature>
+
+    <!-- After the Recording Server stops, driver host processes it started can linger and keep the driver's DLLs locked
+         (Windows Installer then wants a restart). With the Recording Server stopped they have no owner: end them. -->
+    <SetProperty Id="EndDriverHosts" Before="EndDriverHosts" Sequence="execute"
+                 Value="&quot;[System64Folder]taskkill.exe&quot; /F /IM VideoOS.IO.Drivers.DriverFrameworkProcess.exe" />
+    <CustomAction Id="EndDriverHosts" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="EndDriverHosts" After="StopServices" Condition="(&amp;Driver=3) OR (!Driver=3)" />
+    </InstallExecuteSequence>
 
     <ui:WixUI Id="WixUI_Minimal" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.InstallerDir)\License.rtf" />
