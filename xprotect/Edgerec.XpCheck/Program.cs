@@ -56,6 +56,10 @@ namespace Edgerec.XpCheck
                         return Live(Find(Kind.Camera, args[1]), int.Parse(args[2]));
                     case "metalive":
                         return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
+                    case "edgesetup":
+                        return EdgeSetup(args.Length > 1 && args[1] == "--apply");
+                    case "sequences":
+                        return Sequences(Find(Kind.Camera, args[1]), DateTime.Parse(args[2]).ToUniversalTime(), DateTime.Parse(args[3]).ToUniversalTime());
                     case "metaplay":
                         return MetaPlay(Find(Kind.Metadata, args[1]), DateTime.Parse(args[2]).ToUniversalTime(), int.Parse(args[3]), args.Length > 4 && args[4] == "--dump");
                     default:
@@ -179,6 +183,54 @@ namespace Edgerec.XpCheck
             }
 
             return list;
+        }
+
+        /// <summary>Shows (or with --apply makes) the changes the Edgerec setup plug-in makes to edgerec cameras.</summary>
+        private static int EdgeSetup(bool apply)
+        {
+            var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
+            int n = 0;
+            foreach (var hw in Edgerec.Setup.EdgerecProfile.EdgerecHardware(site))
+            {
+                n++;
+                Console.WriteLine($"hardware {hw.DisplayName} ({hw.Id}), enabled {hw.Enabled}, driver path {hw.HardwareDriverPath}");
+                string mode = apply ? "" : " (dry run)";
+                foreach (var c in hw.CameraFolder.Cameras)
+                {
+                    var changes = Edgerec.Setup.EdgerecProfile.ApplyCamera(c, !apply);
+                    Console.WriteLine($"  camera   {c.DisplayName} ({c.Id}): {(changes.Count == 0 ? "already set up" : string.Join(", ", changes) + mode)}");
+                }
+
+                foreach (var m in hw.MetadataFolder.Metadatas)
+                {
+                    var changes = Edgerec.Setup.EdgerecProfile.ApplyMetadata(m, !apply);
+                    Console.WriteLine($"  metadata {m.DisplayName} ({m.Id}): {(changes.Count == 0 ? "already set up" : string.Join(", ", changes) + mode)}");
+                }
+            }
+
+            Console.WriteLine($"{n} edgerec hardware");
+            return 0;
+        }
+
+        /// <summary>The recording and motion sequences the recording server reports for a camera, as the Smart Client
+        /// timeline gets them.</summary>
+        private static int Sequences(Item camera, DateTime from, DateTime to)
+        {
+            var src = new SequenceDataSource(camera);
+            foreach (var type in new[] { ("recording", DataType.SequenceTypeGuids.RecordingSequence), ("motion", DataType.SequenceTypeGuids.MotionSequence) })
+            {
+                List<object> list = src.GetData(from, TimeSpan.Zero, 0, to - from, 10000, type.Item2);
+                Console.WriteLine($"{type.Item1}: {list.Count} sequence(s)");
+                foreach (object o in list)
+                {
+                    if (o is SequenceData d)
+                        Console.WriteLine($"  {d.EventSequence.StartDateTime.ToLocalTime():HH:mm:ss.fff} - {d.EventSequence.EndDateTime.ToLocalTime():HH:mm:ss.fff}");
+                    else
+                        Console.WriteLine("  " + o);
+                }
+            }
+
+            return 0;
         }
 
         private static int Playback(Item camera, DateTime start, int seconds)

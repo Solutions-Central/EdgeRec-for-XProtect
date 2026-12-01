@@ -1,0 +1,207 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using VideoOS.Platform;
+using VideoOS.Platform.Background;
+using VideoOS.Platform.ConfigurationItems;
+using VideoOS.Platform.Messaging;
+
+namespace Edgerec.Setup
+{
+    /// <summary>
+    /// Event Server plug-in: gives every camera and metadata device on the Edgerec driver the edgerec settings
+    /// (see <see cref="EdgerecProfile"/>) once, when it first appears, so a camera works the edgerec way as soon as
+    /// it is added. Each device is set up only once; later changes in Management Client are left alone.
+    /// </summary>
+    public class EdgerecSetupDefinition : PluginDefinition
+    {
+        private static readonly Guid PluginId = new Guid("059e9ce8-01d2-4703-a073-87408568345a");
+        private readonly List<BackgroundPlugin> _background = new List<BackgroundPlugin> { new EdgerecSetupBackgroundPlugin() };
+
+        public override Guid Id => PluginId;
+
+        public override string Name => "Edgerec setup";
+
+        public override string Manufacturer => "edgerec";
+
+        public override string VersionString => "1.0.0.0";
+
+        public override Image Icon => null;
+
+        public override List<BackgroundPlugin> BackgroundPlugins => _background;
+
+        public override void Init()
+        {
+        }
+
+        public override void Close()
+        {
+        }
+    }
+
+    public class EdgerecSetupBackgroundPlugin : BackgroundPlugin
+    {
+        private const string Where = "EdgerecSetup";
+
+        /// <summary>A device is set up this long after it first appears, so the Add Hardware wizard has finished with it.</summary>
+        private static readonly TimeSpan Settle = TimeSpan.FromSeconds(30);
+
+        /// <summary>Scans this often even without a configuration-change message.</summary>
+        private static readonly TimeSpan Fallback = TimeSpan.FromMinutes(5);
+
+        private static readonly TimeSpan StartDelay = TimeSpan.FromSeconds(20);
+
+        private readonly AutoResetEvent _wake = new AutoResetEvent(false);
+        private readonly Dictionary<string, DateTime> _firstSeen = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        private AppliedDevices _applied;
+        private object _receiver;
+        private Thread _thread;
+        private volatile bool _stopping;
+
+        public override Guid Id { get; } = new Guid("161d8e15-5294-43cb-8f7c-41367b2ac275");
+
+        public override string Name => "Edgerec setup";
+
+        public override List<EnvironmentType> TargetEnvironments => new List<EnvironmentType> { EnvironmentType.Service };
+
+        public override void Init()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Edgerec");
+            _applied = new AppliedDevices(Path.Combine(dir, "setup-applied.txt"));
+            _receiver = EnvironmentManager.Instance.RegisterReceiver(
+                OnConfigurationChanged,
+                new MessageIdFilter(MessageId.System.SystemConfigurationChangedIndication));
+            _thread = new Thread(Run) { IsBackground = true, Name = "Edgerec setup" };
+            _thread.Start();
+            Log(false, "started; {0} device(s) already set up", _applied.Count);
+        }
+
+        public override void Close()
+        {
+            _stopping = true;
+            _wake.Set();
+            if (_receiver != null) EnvironmentManager.Instance.UnRegisterReceiver(_receiver);
+            _receiver = null;
+            _thread?.Join(TimeSpan.FromSeconds(10));
+        }
+
+        private static void Log(bool error, string text, params object[] args) =>
+            EnvironmentManager.Instance.Log(error, Where, args.Length == 0 ? text : string.Format(text, args));
+
+        private object OnConfigurationChanged(Message message, FQID destination, FQID sender)
+        {
+            _wake.Set();
+            return null;
+        }
+
+        private void Run()
+        {
+            if (_wake.WaitOne(StartDelay) && _stopping) return;
+            bool startup = true;
+            while (!_stopping)
+            {
+                bool pending = false;
+                try
+                {
+                    pending = Scan(startup);
+                    startup = false;
+                }
+                catch (Exception ex)
+                {
+                    Log(true, "scan failed: {0}", ex.Message);
+                }
+
+                _wake.WaitOne(pending ? Settle : Fallback);
+            }
+        }
+
+        /// <summary>Sets up devices that have settled. True if some device is still waiting to settle.</summary>
+        private bool Scan(bool startup)
+        {
+            var site = new ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
+            DateTime now = DateTime.UtcNow;
+            bool pending = false;
+            foreach (Hardware hw in EdgerecProfile.EdgerecHardware(site))
+            {
+                foreach (Camera camera in hw.CameraFolder.Cameras)
+                    pending |= Handle(camera.Id, camera.DisplayName, "camera", startup, now, dry => EdgerecProfile.ApplyCamera(camera, dry));
+                foreach (Metadata metadata in hw.MetadataFolder.Metadatas)
+                    pending |= Handle(metadata.Id, metadata.DisplayName, "metadata", startup, now, dry => EdgerecProfile.ApplyMetadata(metadata, dry));
+            }
+
+            return pending;
+        }
+
+        private bool Handle(string id, string name, string kind, bool startup, DateTime now, Func<bool, List<string>> apply)
+        {
+            if (_applied.Contains(id)) return false;
+
+            // Devices already there when the Event Server starts need no settling; new ones get the wizard's time.
+            if (!_firstSeen.TryGetValue(id, out DateTime seen))
+            {
+                seen = startup ? now - Settle : now;
+                _firstSeen[id] = seen;
+            }
+
+            if (now - seen < Settle) return true;
+
+            try
+            {
+                List<string> changes = apply(false);
+                _applied.Add(id);
+                Log(false, "{0} '{1}' ({2}): {3}", kind, name, id, changes.Count == 0 ? "already set up" : string.Join(", ", changes));
+            }
+            catch (Exception ex)
+            {
+                Log(true, "{0} '{1}' ({2}): setup failed, will retry: {3}", kind, name, id, ex.Message);
+            }
+
+            return false;
+        }
+
+        /// <summary>Ids of devices already set up, kept in a file so a device is set up only once.</summary>
+        private sealed class AppliedDevices
+        {
+            private readonly string _path;
+            private readonly HashSet<string> _ids = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+            public AppliedDevices(string path)
+            {
+                _path = path;
+                try
+                {
+                    if (File.Exists(path))
+                    {
+                        foreach (string line in File.ReadAllLines(path).Select(l => l.Trim()).Where(l => l.Length > 0))
+                            _ids.Add(line);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Log(true, "cannot read {0}: {1}", path, ex.Message);
+                }
+            }
+
+            public int Count => _ids.Count;
+
+            public bool Contains(string id) => _ids.Contains(id);
+
+            public void Add(string id)
+            {
+                if (!_ids.Add(id)) return;
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(_path));
+                    File.AppendAllText(_path, id + Environment.NewLine);
+                }
+                catch (Exception ex)
+                {
+                    Log(true, "cannot write {0}: {1}", _path, ex.Message);
+                }
+            }
+        }
+    }
+}

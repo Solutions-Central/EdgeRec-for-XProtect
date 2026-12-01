@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Event Server plug-in that gives newly added edgerec cameras their XProtect settings (see EdgerecProfile.cs).
+       Install: copy EdgerecSetup.dll and plugin.def to %ProgramFiles%\Milestone\MIPPlugins\EdgerecSetup\ on the
+       Event Server and restart the Event Server service. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>x64</PlatformTarget>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <AssemblyName>EdgerecSetup</AssemblyName>
+    <RootNamespace>Edgerec.Setup</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The Event Server provides VideoOS.Platform; it must not be copied next to the plug-in. -->
+    <PackageReference Include="MilestoneSystems.VideoOS.Platform" Version="26.1.2" ExcludeAssets="runtime" />
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Drawing" />
+    <None Update="plugin.def" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
