@@ -25,6 +25,12 @@ try {
     Remove-Item (Split-Path $oldState) -Recurse -Force
     "moved the list of set-up devices to $state"
   }
+  # The plug-in runs as the Event Server's account and must be able to update its list of set-up devices, also when
+  # this script (an administrator) created the folder or moved the list.
+  New-Item -ItemType Directory -Force (Split-Path $state) | Out-Null
+  $account = (Get-CimInstance -ClassName Win32_Service | Where-Object { $_.Name -eq $svc }).StartName
+  & icacls (Split-Path $state) /grant "${account}:(OI)(CI)M" | Out-Null
+  "state folder $(Split-Path $state) writable by $account"
   New-Item -ItemType Directory -Force $target | Out-Null
   foreach ($f in 'EdgeRecAxisSetup.dll', 'EdgeRecAxisSetup.pdb', 'plugin.def') {
     Invoke-Retry { Copy-Item (Join-Path $From $f) $target -Force }
