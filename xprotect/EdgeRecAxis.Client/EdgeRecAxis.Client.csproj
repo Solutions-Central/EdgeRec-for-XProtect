@@ -8,8 +8,15 @@
     <RootNamespace>EdgeRecAxis.Client</RootNamespace>
   </PropertyGroup>
 
-  <ItemGroup>
+  <!-- XpMetadata.Core (Axis analytics -> ONVIF metadata) comes from the xp-metadata repository when it is checked out next
+       to this one; otherwise (e.g. the GitHub build) from its compiled copy in ../lib. -->
+  <ItemGroup Condition="Exists('..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj')">
     <ProjectReference Include="..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj')">
+    <Reference Include="XpMetadata.Core">
+      <HintPath>..\lib\XpMetadata.Core.dll</HintPath>
+    </Reference>
   </ItemGroup>
 
 </Project>

@@ -12,34 +12,37 @@ from the camera, and records only the metadata (for metadata search). No video i
 | `xprotect/EdgeRecAxisDriver` — driver "EdgeRec Axis" (group "EdgeRec") | Recording Server (MIP Driver Framework) | Live video and metadata, playback from the card, stream and image settings from XProtect; installs, upgrades and starts the camera app |
 | `xprotect/EdgeRecAxisPlugin` — plug-in "EdgeRec Axis" | Event Server and Management Client (MIP plug-in) | Gives newly added cameras their XProtect settings; turns on adaptive streaming in the Smart Client profiles; adds the **EdgeRec** node under Devices: every EdgeRec Axis camera with its app version, SD card use, card life and recording time, and updates of one, several or all cameras from this repository's releases |
 
-## Installing a release
+## Installing
 
-Download `EdgeRecAxis-XProtect-<version>.zip` from [Releases](../../releases) and unzip it on the XProtect server.
+Download **`XProtect-EdgeRec-Axis-<version>.msi`** from [Releases](../../releases) and run it on every computer that has
+an XProtect Recording Server, Event Server or Management Client. The one installer looks at what XProtect has on the
+computer and installs only what it needs:
 
-1. **Recording Server:** in an administrator PowerShell, `tools\deploy-driver.ps1 -Source .\MIPDrivers\EdgeRecAxis`
-   (installs to `%ProgramFiles%\Milestone\MIPDrivers\EdgeRecAxis` and restarts the Recording Server).
-2. **Event Server:** `tools\deploy-plugin.ps1 -From .\MIPPlugins\EdgeRecAxis` (installs to
-   `%ProgramFiles%\Milestone\MIPPlugins\EdgeRecAxis` and restarts the Event Server).
-3. **Every Management Client computer:** close the Management Client, then
-   `tools\deploy-plugin.ps1 -From .\MIPPlugins\EdgeRecAxis -ManagementClientOnly`.
-4. **Add cameras:** Management Client → Add hardware → Manual → driver **EdgeRec Axis** (group EdgeRec), with an
-   administrator login of the camera. The driver installs the camera app; the plug-in sets the camera up (no recording
-   on the recording server, playback from the SD card, both live streams "When needed", metadata recorded for search).
+| On a computer with | It installs | And |
+|--------------------|-------------|-----|
+| Recording Server | the EdgeRec Axis driver, with the camera app it puts on cameras | restarts the Recording Server |
+| Event Server | the EdgeRec Axis plug-in (sets up newly added cameras) | restarts the Event Server |
+| Management Client | the EdgeRec Axis plug-in (the EdgeRec node) | restart the Management Client to see it |
 
-The camera needs an SD card. Until releases are signed by Axis, the camera must allow unsigned apps (camera web page →
+Then add cameras: Management Client → Add hardware → Manual → driver **EdgeRec Axis** (group EdgeRec), with an
+administrator login of the camera. The driver installs the camera app; the plug-in sets the camera up (no recording on
+the recording server, playback from the SD card, both live streams "When needed", metadata recorded for search).
+Each camera needs an SD card. Until releases are signed by Axis, the camera must allow unsigned apps (camera web page →
 Apps → Allow unsigned apps).
 
 **Updating cameras:** Management Client → Devices → **EdgeRec** → *Check for updates*, then *Update selected* or
 *Update all*. The Management Client downloads the camera app from the latest release here and the recording server
-installs it; settings and recordings on the cameras are kept.
+installs it; settings and recordings on the cameras are kept. To update the XProtect side, run the newer MSI.
 
 ## Building
 
-- Camera app (Linux with Docker): `./build.sh` → `build/XProtect_EdgeRec_Axis_<version>_aarch64.eap`
-- XProtect parts (.NET SDK; targets .NET Framework 4.8 and .NET Standard 2.0): `dotnet build -c Release` in
-  `xprotect/EdgeRecAxisDriver` and `xprotect/EdgeRecAxisPlugin`. The driver uses `XpMetadata.Core` from the
-  xp-metadata repository, checked out next to this one (`../xp-metadata`).
-- Release files: `./release.sh` → `dist/`
+GitHub builds everything on every push (`.github/workflows/build.yml`): the camera app on Linux (Axis's ACAP SDK in
+Docker), then the driver, the plug-in and the MSI on Windows. Pushing a tag `vX.Y.Z` that matches the version in
+`app/manifest.json` publishes a release; `vX.Y.Z-rc.1` publishes a pre-release, which the update button ignores.
+
+By hand: `./build.sh` (Linux with Docker) → `build/XProtect_EdgeRec_Axis_<version>_aarch64.eap`, then on Windows with
+the .NET SDK and WiX 5: `installer\build-msi.ps1` → `dist\`. The driver uses `XpMetadata.Core` from the xp-metadata
+repository when it is checked out next to this one (`../xp-metadata`), else its compiled copy in `xprotect/lib`.
 
 API and on-disk format: [docs/FORMAT.md](docs/FORMAT.md).
 

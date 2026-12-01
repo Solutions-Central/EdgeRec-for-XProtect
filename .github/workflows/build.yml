@@ -1,0 +1,74 @@
+name: Build and release
+
+# Every push: builds the camera app, the XProtect driver and plug-in, and the MSI.
+# A tag vX.Y.Z (the camera app's version in app/manifest.json) also publishes a GitHub release with the MSI and the
+# camera app package; the Management Client's EdgeRec node updates cameras from the latest release. A tag with a
+# suffix (vX.Y.Z-rc.1) publishes a pre-release, which the update button ignores.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  camera-app:
+    name: Camera app (Axis ACAP SDK)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: camera-app
+          path: build/*.eap
+          if-no-files-found: error
+
+  installer:
+    name: XProtect driver, plug-in and MSI
+    needs: camera-app
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: camera-app
+          path: build
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Install WiX
+        run: |
+          dotnet tool install --global wix --version 5.0.2
+          wix extension add -g WixToolset.UI.wixext/5.0.2
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        run: |
+          $version = (Get-Content app/manifest.json -Raw | ConvertFrom-Json).acapPackageConf.setup.version
+          $tag = '${{ github.ref_name }}'.TrimStart('v') -replace '-.*$', ''
+          if ($tag -ne $version) { throw "tag ${{ github.ref_name }} does not match the version in app/manifest.json ($version)" }
+      - name: Build
+        shell: pwsh
+        run: ./installer/build-msi.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = '${{ github.ref_name }}'
+          $files = (Get-ChildItem dist -File).FullName
+          $notes = (Get-Content installer/release-notes.md -Raw).Replace('{version}', $tag.TrimStart('v'))
+          Set-Content -Path release-notes.md -Value $notes -Encoding utf8
+          $extra = @(); if ($tag -match '-') { $extra += '--prerelease' }
+          gh release create $tag @files --title "XProtect EdgeRec Axis $($tag.TrimStart('v'))" --notes-file release-notes.md @extra
