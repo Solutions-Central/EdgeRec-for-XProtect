@@ -16,6 +16,8 @@ namespace Edgerec.XpCheck
     ///   playback &lt;camera name or id&gt; &lt;local start time&gt; &lt;seconds&gt;
     ///   live &lt;camera name or id&gt; &lt;seconds&gt;
     ///   metalive &lt;metadata name or id&gt; &lt;seconds&gt;
+    ///   metaplay &lt;metadata name or id&gt; &lt;local start time&gt; &lt;seconds&gt; [--dump]
+    ///     (what XProtect recorded: each object's class and the attributes search reads; --dump prints the first packet)
     /// </summary>
     internal static class Program
     {
@@ -23,7 +25,7 @@ namespace Edgerec.XpCheck
         {
             if (args.Length == 0)
             {
-                Console.Error.WriteLine("usage: list | playback <camera> <start> <seconds> | live <camera> <seconds> | metalive <metadata> <seconds>");
+                Console.Error.WriteLine("usage: list | playback <camera> <start> <seconds> | live <camera> <seconds> | metalive <metadata> <seconds> | metaplay <metadata> <start> <seconds> [--dump]");
                 return 2;
             }
 
@@ -54,6 +56,8 @@ namespace Edgerec.XpCheck
                         return Live(Find(Kind.Camera, args[1]), int.Parse(args[2]));
                     case "metalive":
                         return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
+                    case "metaplay":
+                        return MetaPlay(Find(Kind.Metadata, args[1]), DateTime.Parse(args[2]).ToUniversalTime(), int.Parse(args[3]), args.Length > 4 && args[4] == "--dump");
                     default:
                         Console.Error.WriteLine("unknown command " + args[0]);
                         return 2;
@@ -278,6 +282,66 @@ namespace Edgerec.XpCheck
             var l = lags.OrderBy(x => x).ToArray();
             Console.WriteLine($"arrival - metadata time: median {l[l.Length / 2]:F0} ms, p95 {l[(int)(l.Length * 0.95)]:F0}, max {l.Last():F0}");
             return 0;
+        }
+
+        /// <summary>Reads recorded metadata back from the Recording Server and lists, per object, what search can use.</summary>
+        private static int MetaPlay(Item metadata, DateTime start, int seconds, bool dump)
+        {
+            var src = new MetadataPlaybackSource(metadata);
+            src.Init();
+            List<MetadataPlaybackData> list = src.Get(start, TimeSpan.FromSeconds(seconds), 100000) ?? new List<MetadataPlaybackData>();
+            int packets = 0, objects = 0, withAttributes = 0;
+            bool dumped = false;
+            var seen = new Dictionary<string, int>();
+            foreach (MetadataPlaybackData d in list)
+            {
+                string xml = d?.Content?.GetMetadataString();
+                if (string.IsNullOrEmpty(xml)) continue;
+                packets++;
+                System.Xml.Linq.XDocument doc;
+                try { doc = System.Xml.Linq.XDocument.Parse(xml); }
+                catch (Exception ex) { Console.WriteLine("unreadable packet: " + ex.Message); continue; }
+
+                foreach (var o in doc.Descendants().Where(e => e.Name.LocalName == "Object"))
+                {
+                    objects++;
+                    if (dump && !dumped)
+                    {
+                        Console.WriteLine(xml.Length > 4000 ? xml.Substring(0, 4000) + " ..." : xml);
+                        dumped = true;
+                    }
+
+                    var appearance = o.Elements().FirstOrDefault(e => e.Name.LocalName == "Appearance");
+                    string cls = string.Join("/", o.Descendants().Where(e => e.Name.LocalName == "Type" && e.Parent?.Name.LocalName == "Class").Select(e => e.Value));
+                    var facts = new List<string>();
+                    string vtype = o.Descendants().FirstOrDefault(e => e.Name.LocalName == "Type" && e.Parent?.Name.LocalName == "VehicleInfo")?.Value;
+                    if (vtype != null) facts.Add("type " + vtype);
+                    string vcolor = Rgb(appearance?.Elements().FirstOrDefault(e => e.Name.LocalName == "Color"));
+                    if (vcolor != null) facts.Add("color " + vcolor);
+                    string top = Rgb(o.Descendants().FirstOrDefault(e => e.Name.LocalName == "Tops")?.Elements().FirstOrDefault(e => e.Name.LocalName == "Color"));
+                    if (top != null) facts.Add("top " + top);
+                    string bottom = Rgb(o.Descendants().FirstOrDefault(e => e.Name.LocalName == "Bottoms")?.Elements().FirstOrDefault(e => e.Name.LocalName == "Color"));
+                    if (bottom != null) facts.Add("bottom " + bottom);
+                    if (facts.Count > 0) withAttributes++;
+                    string key = (cls.Length == 0 ? "(no class)" : cls) + (facts.Count > 0 ? ": " + string.Join(", ", facts) : ": no attributes");
+                    seen[key] = seen.TryGetValue(key, out int n) ? n + 1 : 1;
+                }
+            }
+
+            src.Close();
+            Console.WriteLine($"{list.Count} packets returned, {packets} with content, {objects} objects, {withAttributes} with attributes");
+            foreach (var kv in seen.OrderByDescending(kv => kv.Value)) Console.WriteLine($"{kv.Value,6}  {kv.Key}");
+            return 0;
+        }
+
+        /// <summary>The first ColorCluster of an ONVIF ColorDescriptor as #rrggbb (with its colour space when not RGB).</summary>
+        private static string Rgb(System.Xml.Linq.XElement descriptor)
+        {
+            var c = descriptor?.Descendants().FirstOrDefault(e => e.Name.LocalName == "Color" && e.Attribute("X") != null);
+            if (c == null) return null;
+            int Ch(string a) => (int)Math.Round(double.Parse(c.Attribute(a)?.Value ?? "0", System.Globalization.CultureInfo.InvariantCulture));
+            string space = c.Attribute("Colorspace")?.Value;
+            return $"#{Ch("X"):X2}{Ch("Y"):X2}{Ch("Z"):X2}" + (space == null || space == "RGB" ? string.Empty : " " + space);
         }
     }
 }
