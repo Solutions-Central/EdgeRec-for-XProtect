@@ -54,6 +54,8 @@ namespace EdgeRecAxisDriver
             var client = new EdgeRecAxisClient(uri, new NetworkCredential(userName, password));
             try
             {
+                // Installs, upgrades or starts EdgeRec Axis on the camera when needed (the driver ships the app).
+                CameraAppInstaller.Ensure(client);
                 Status = client.GetStatus();
                 Device = client.GetDevice();
             }
@@ -65,8 +67,8 @@ namespace EdgeRecAxisDriver
             catch (Exception ex)
             {
                 client.Dispose();
-                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "EdgeRec Axis not reachable on {0}: {1}", uri, ex.Message);
-                throw new ConnectionLostException("EdgeRec Axis not reachable on " + uri + ": " + ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "EdgeRec Axis is not available on {0}: {1}", uri, ex.Message);
+                throw new ConnectionLostException("EdgeRec Axis is not available on " + uri + ": " + ex.Message);
             }
 
             lock (_lock)

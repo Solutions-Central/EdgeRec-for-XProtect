@@ -106,8 +106,9 @@ namespace EdgeRecAxis.Client
     /// Client for the EdgeRec Axis ACAP's API, reached through the camera's web server (and its login) at /local/edgerec_axis/api/.
     /// Synchronous on purpose: the XProtect driver framework calls drivers synchronously. Thread-safe.
     /// </summary>
-    public sealed class EdgeRecAxisClient : IDisposable
+    public sealed partial class EdgeRecAxisClient : IDisposable
     {
+        private readonly NetworkCredential _credential;
         private readonly HttpClient _http;
         private readonly HttpClient _liveHttp;
         private readonly Uri _root;
@@ -115,6 +116,7 @@ namespace EdgeRecAxis.Client
 
         public EdgeRecAxisClient(Uri camera, NetworkCredential credential, TimeSpan? timeout = null)
         {
+            _credential = credential;
             _root = new Uri(camera.GetLeftPart(UriPartial.Authority) + "/");
             _api = new Uri(_root, "local/edgerec_axis/api/");
             try

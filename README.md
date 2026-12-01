@@ -6,7 +6,10 @@ the camera as its storage. On the camera it is listed as "XProtect EdgeRec Axis"
 `edgerec_axis` (the ACAP package, the API path `/local/edgerec_axis/api` and its folder on the SD card).
 
 - Build (on a Linux host with Docker): `./build.sh` → `build/XProtect_EdgeRec_Axis_*.eap`
-- Install: camera web page → Apps → Add app (requires "Allow unsigned apps" for dev builds)
+- Install: the EdgeRec Axis driver installs the app when the camera is added in XProtect, upgrades it when the
+  driver ships a newer version, and starts it if it is stopped (the hardware login must be an administrator).
+  By hand: camera web page → Apps → Add app. Development builds are unsigned, so the camera needs
+  "Allow unsigned apps" turned on; releases must be signed.
 - API and on-disk format: [docs/FORMAT.md](docs/FORMAT.md)
 
 Source layout (`app/`): `edgerec_axis.c` main loop and SD card handling, `video.c` capture,
