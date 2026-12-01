@@ -58,6 +58,8 @@ namespace Edgerec.XpCheck
                         return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
                     case "edgesetup":
                         return EdgeSetup(args.Length > 1 && args[1] == "--apply");
+                    case "gapprobe":
+                        return GapProbe(Find(Kind.Camera, args[1]), DateTime.Parse(args[2]).ToUniversalTime());
                     case "sequences":
                         return Sequences(Find(Kind.Camera, args[1]), DateTime.Parse(args[2]).ToUniversalTime(), DateTime.Parse(args[3]).ToUniversalTime());
                     case "metaplay":
@@ -209,6 +211,53 @@ namespace Edgerec.XpCheck
             }
 
             Console.WriteLine($"{n} EdgeRec hardware");
+            return 0;
+        }
+
+        /// <summary>Times the requests a client makes with its playhead at t (meant for a gap between recordings):
+        /// picture lookups and timeline sequence queries at several zoom levels. Each call has 60 s to answer.</summary>
+        private static int GapProbe(Item camera, DateTime t)
+        {
+            string Pic(object o)
+            {
+                List<Frame> list = o == null ? null : Frames(o);
+                if (list == null) return "null";
+                if (list.Count == 0) return "no frames (" + o.GetType().Name + ")";
+                return $"{list.Count} frame(s) {list[0].Picture.ToLocalTime():HH:mm:ss.fff}..{list[list.Count - 1].Picture.ToLocalTime():HH:mm:ss.fff}";
+            }
+
+            void Time(string what, Func<string> call)
+            {
+                var sw = Stopwatch.StartNew();
+                var task = System.Threading.Tasks.Task.Run(call);
+                string result = task.Wait(TimeSpan.FromSeconds(60)) ? (task.IsFaulted ? "ERROR " + task.Exception.GetBaseException().Message : task.Result) : "NO ANSWER after 60 s";
+                Console.WriteLine($"{sw.ElapsedMilliseconds,6} ms  {what,-44} {result}");
+            }
+
+            Console.WriteLine($"playhead {t.ToLocalTime():HH:mm:ss}");
+            var src = new RawVideoSource(camera);
+            src.Init();
+            Time("GoToWithResult(t)", () => src.GoToWithResult(t, VideoOS.Platform.Messaging.PlaybackPlayModeData.Stop).ToString());
+            Time("GetAtOrBefore(t)", () => Pic(src.GetAtOrBefore(t)));
+            Time("GetNearest(t)", () => Pic(src.GetNearest(t)));
+            Time("Get(t)", () => Pic(src.Get(t)));
+            Time("GetNext()", () => Pic(src.GetNext()));
+            Time("GetPrevious(t)", () => Pic(src.GetPrevious(t)));
+            Time("GetNext(t)", () => Pic(src.GetNext(t)));
+            Time("GetNextSequence()", () => Pic(src.GetNextSequence()));
+            Time("GetPreviousSequence()", () => Pic(src.GetPreviousSequence()));
+            src.Close();
+
+            var seq = new SequenceDataSource(camera);
+            foreach (TimeSpan half in new[] { TimeSpan.FromHours(1), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(5), TimeSpan.Zero })
+            {
+                foreach (var type in new[] { ("recording", DataType.SequenceTypeGuids.RecordingSequence), ("motion", DataType.SequenceTypeGuids.MotionSequence) })
+                {
+                    Time($"sequences {type.Item1} +/-{half} (1 before/after)", () => seq.GetData(t, half, 1, half, 1, type.Item2).Count + " sequence(s)");
+                    Time($"sequences {type.Item1} +/-{half} (1000 before/after)", () => seq.GetData(t, half, 1000, half, 1000, type.Item2).Count + " sequence(s)");
+                }
+            }
+
             return 0;
         }
 
