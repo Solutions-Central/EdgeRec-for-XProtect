@@ -322,7 +322,10 @@ namespace Edgerec.XpCheck
                     if (top != null) facts.Add("top " + top);
                     string bottom = Rgb(o.Descendants().FirstOrDefault(e => e.Name.LocalName == "Bottoms")?.Elements().FirstOrDefault(e => e.Name.LocalName == "Color"));
                     if (bottom != null) facts.Add("bottom " + bottom);
+                    string label = appearance?.Elements().FirstOrDefault(e => e.Name.LocalName == "Extension")?
+                        .Elements().FirstOrDefault(e => e.Name.LocalName == "Description")?.Value;
                     if (facts.Count > 0) withAttributes++;
+                    if (label != null) facts.Add("label \"" + label + "\"");
                     string key = (cls.Length == 0 ? "(no class)" : cls) + (facts.Count > 0 ? ": " + string.Join(", ", facts) : ": no attributes");
                     seen[key] = seen.TryGetValue(key, out int n) ? n + 1 : 1;
                 }
