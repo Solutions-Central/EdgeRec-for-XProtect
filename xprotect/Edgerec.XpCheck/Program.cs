@@ -208,7 +208,7 @@ namespace Edgerec.XpCheck
                 }
             }
 
-            Console.WriteLine($"{n} edgerec hardware");
+            Console.WriteLine($"{n} EdgeRec hardware");
             return 0;
         }
 

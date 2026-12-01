@@ -1,10 +1,10 @@
-# edgerec
+# EdgeRec Axis
 
-ACAP for Axis cameras (AXIS OS 12, aarch64) that records the camera's own H.264 video and
+EdgeRec Axis is an ACAP for Axis cameras (AXIS OS 12, aarch64) that records the camera's own H.264 video and
 analytics metadata to its SD card and serves recordings and live streams over HTTP, so an
-XProtect driver can use the camera as its storage.
+XProtect driver can use the camera as its storage. Its internal name is `edgerec`: the ACAP package, the API path `/local/edgerec/api` and the folder on the SD card keep that name.
 
-- Build (on a Linux host with Docker): `./build.sh` → `build/edgerec_*.eap`
+- Build (on a Linux host with Docker): `./build.sh` → `build/EdgeRec_Axis_*.eap`
 - Install: camera web page → Apps → Add app (requires "Allow unsigned apps" for dev builds)
 - API and on-disk format: [docs/FORMAT.md](docs/FORMAT.md)
 

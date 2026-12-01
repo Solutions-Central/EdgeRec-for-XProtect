@@ -23,7 +23,7 @@ namespace EdgerecDriver
         protected override ProductInformation FetchProductInformation()
         {
             EdgerecConnectionManager connection = Container.ConnectionManager;
-            if (!connection.IsConnected || connection.Device == null) throw new ConnectionLostException("not connected to edgerec");
+            if (!connection.IsConnected || connection.Device == null) throw new ConnectionLostException("not connected to EdgeRec");
             ProductDefinition product = Container.Definition.DriverInfo.SupportedProducts.First();
             return new ProductInformation
             {

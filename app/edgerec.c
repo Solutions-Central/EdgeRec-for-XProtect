@@ -169,7 +169,7 @@ static void storage_watch(void) {
 
 int main(void) {
     openlog("edgerec", LOG_PID, LOG_USER);
-    syslog(LOG_INFO, "edgerec %s starting", EDGEREC_VERSION);
+    syslog(LOG_INFO, "EdgeRec Axis %s starting", EDGEREC_VERSION);
     loop = g_main_loop_new(NULL, FALSE);
     g_unix_signal_add(SIGTERM, on_signal, NULL);
     g_unix_signal_add(SIGINT, on_signal, NULL);
@@ -205,6 +205,6 @@ int main(void) {
     tracks_free();
     g_main_loop_unref(loop);
     gboolean failed = video_failed();
-    syslog(LOG_INFO, "edgerec stopped%s", failed ? " after a capture failure" : "");
+    syslog(LOG_INFO, "EdgeRec Axis stopped%s", failed ? " after a capture failure" : "");
     return failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }

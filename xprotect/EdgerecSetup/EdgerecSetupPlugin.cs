@@ -12,8 +12,8 @@ using VideoOS.Platform.Messaging;
 namespace Edgerec.Setup
 {
     /// <summary>
-    /// Event Server plug-in: gives every camera and metadata device on the Edgerec driver the edgerec settings
-    /// (see <see cref="EdgerecProfile"/>) once, when it first appears, so a camera works the edgerec way as soon as
+    /// Event Server plug-in: gives every camera and metadata device on the EdgeRec Axis driver the EdgeRec settings
+    /// (see <see cref="EdgerecProfile"/>) once, when it first appears, so a camera works the EdgeRec way as soon as
     /// it is added. Each device is set up only once; later changes in Management Client are left alone.
     /// </summary>
     public class EdgerecSetupDefinition : PluginDefinition
@@ -23,9 +23,9 @@ namespace Edgerec.Setup
 
         public override Guid Id => PluginId;
 
-        public override string Name => "Edgerec setup";
+        public override string Name => "EdgeRec Axis setup";
 
-        public override string Manufacturer => "edgerec";
+        public override string Manufacturer => "EdgeRec";
 
         public override string VersionString => "1.0.0.0";
 
@@ -44,7 +44,7 @@ namespace Edgerec.Setup
 
     public class EdgerecSetupBackgroundPlugin : BackgroundPlugin
     {
-        private const string Where = "EdgerecSetup";
+        private const string Where = "EdgeRecAxisSetup";
 
         /// <summary>A device is set up this long after it first appears, so the Add Hardware wizard has finished with it.</summary>
         private static readonly TimeSpan Settle = TimeSpan.FromSeconds(30);
@@ -63,7 +63,7 @@ namespace Edgerec.Setup
 
         public override Guid Id { get; } = new Guid("161d8e15-5294-43cb-8f7c-41367b2ac275");
 
-        public override string Name => "Edgerec setup";
+        public override string Name => "EdgeRec Axis setup";
 
         public override List<EnvironmentType> TargetEnvironments => new List<EnvironmentType> { EnvironmentType.Service };
 
@@ -74,7 +74,7 @@ namespace Edgerec.Setup
             _receiver = EnvironmentManager.Instance.RegisterReceiver(
                 OnConfigurationChanged,
                 new MessageIdFilter(MessageId.System.SystemConfigurationChangedIndication));
-            _thread = new Thread(Run) { IsBackground = true, Name = "Edgerec setup" };
+            _thread = new Thread(Run) { IsBackground = true, Name = "EdgeRec Axis setup" };
             _thread.Start();
             Log(false, "started; {0} device(s) already set up", _applied.Count);
         }

@@ -74,14 +74,14 @@ namespace EdgerecDriver
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(LiveSession), "cannot open edgerec live {0}: {1}", _name, ex.Message);
-                throw new ConnectionLostException("cannot open edgerec live " + _name + ": " + ex.Message);
+                Toolbox.Log.LogError(nameof(LiveSession), "cannot open EdgeRec live {0}: {1}", _name, ex.Message);
+                throw new ConnectionLostException("cannot open EdgeRec live " + _name + ": " + ex.Message);
             }
 
-            Toolbox.Log.LogError(nameof(LiveSession), "edgerec live {0} opened (not an error)", _name);
+            Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec live {0} opened (not an error)", _name);
 
             Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
-            new Thread(ReadLoop) { IsBackground = true, Name = "edgerec live " + _name }.Start();
+            new Thread(ReadLoop) { IsBackground = true, Name = "EdgeRec live " + _name }.Start();
         }
 
         protected int Sequence { get; set; }
@@ -94,8 +94,8 @@ namespace EdgerecDriver
             if (_ended || DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastDataTicks) > Silence.Ticks)
             {
                 string reason = _error ?? (_ended ? "stream ended" : "no data for " + Silence.TotalSeconds + " s");
-                Toolbox.Log.LogError(nameof(LiveSession), "edgerec live {0} lost: {1}", _name, reason);
-                throw new ConnectionLostException("edgerec live " + _name + ": " + reason);
+                Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec live {0} lost: {1}", _name, reason);
+                throw new ConnectionLostException("EdgeRec live " + _name + ": " + reason);
             }
 
             return false;
@@ -150,7 +150,7 @@ namespace EdgerecDriver
                     if (_stopping) break; // Close() may have run before the swap; finally disposes the new stream
                     Toolbox.Log.LogError(
                         nameof(LiveSession),
-                        "edgerec live {0} reconnected after the camera ended the stream; now {1} (not an error)",
+                        "EdgeRec live {0} reconnected after the camera ended the stream; now {1} (not an error)",
                         _name,
                         Describe(stream.Header));
                 }
@@ -160,7 +160,7 @@ namespace EdgerecDriver
                 if (!_stopping)
                 {
                     _error = ex.Message;
-                    Toolbox.Log.LogError(nameof(LiveSession), "edgerec live {0} read failed: {1}", _name, ex.Message);
+                    Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec live {0} read failed: {1}", _name, ex.Message);
                 }
             }
             finally

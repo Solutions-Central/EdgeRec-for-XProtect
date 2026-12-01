@@ -66,7 +66,7 @@ namespace Edgerec.Probe
             Section("status");
             EdgeStatus status = client.GetStatus();
             EdgeDevice device = client.GetDevice();
-            Console.WriteLine($"edgerec {status.Version}, {status.Width}x{status.Height} @ {status.Fps} fps, storage open {status.StorageOpen}");
+            Console.WriteLine($"EdgeRec {status.Version}, {status.Width}x{status.Height} @ {status.Fps} fps, storage open {status.StorageOpen}");
             Console.WriteLine($"{device.ProductName} ({device.ProductNumber}), serial {device.SerialNumber}, AXIS OS {device.FirmwareVersion}");
             Console.WriteLine($"camera clock - local clock: {(status.NowMicros - EdgeTime.ToMicros(DateTime.UtcNow)) / 1000} ms");
 
@@ -306,7 +306,7 @@ namespace Edgerec.Probe
                 }
             }
 
-            Console.WriteLine($"edgerec {first.Version}; camera clock - local = {offset / 1000} ms (+/- {best / 2000} ms)");
+            Console.WriteLine($"EdgeRec {first.Version}; camera clock - local = {offset / 1000} ms (+/- {best / 2000} ms)");
             var samples = new System.Collections.Concurrent.ConcurrentQueue<(EdgeTrack Track, long Arrival, long Ts, int Size, bool Key)>();
             var stop = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(seconds + 2));
             void Reader(EdgeTrack track)

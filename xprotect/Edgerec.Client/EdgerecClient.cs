@@ -193,7 +193,7 @@ namespace Edgerec.Client
             using HttpResponseMessage response = _http.PostAsync(new Uri(_api, "config"), content).ConfigureAwait(false).GetAwaiter().GetResult();
             string text = response.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
             if (response.StatusCode == HttpStatusCode.BadRequest)
-                throw new EdgeHttpException(response.StatusCode, "edgerec refused the settings: " + text.Trim());
+                throw new EdgeHttpException(response.StatusCode, "EdgeRec refused the settings: " + text.Trim());
             Check(response);
             return EdgeConfig.Parse(text);
         }

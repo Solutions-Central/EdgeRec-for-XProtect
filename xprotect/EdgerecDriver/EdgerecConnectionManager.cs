@@ -43,7 +43,7 @@ namespace EdgerecDriver
             {
                 lock (_lock)
                 {
-                    return _client ?? throw new ConnectionLostException("not connected to edgerec");
+                    return _client ?? throw new ConnectionLostException("not connected to EdgeRec");
                 }
             }
         }
@@ -65,8 +65,8 @@ namespace EdgerecDriver
             catch (Exception ex)
             {
                 client.Dispose();
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "edgerec not reachable on {0}: {1}", uri, ex.Message);
-                throw new ConnectionLostException("edgerec not reachable on " + uri + ": " + ex.Message);
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "EdgeRec not reachable on {0}: {1}", uri, ex.Message);
+                throw new ConnectionLostException("EdgeRec not reachable on " + uri + ": " + ex.Message);
             }
 
             lock (_lock)
@@ -76,7 +76,7 @@ namespace EdgerecDriver
                 _lastCheck = DateTime.UtcNow;
             }
 
-            Toolbox.Log.Trace("edgerec {0} connected on {1}: {2} {3}", Status.Version, uri, Device.ProductName, Device.SerialNumber);
+            Toolbox.Log.Trace("EdgeRec {0} connected on {1}: {2} {3}", Status.Version, uri, Device.ProductName, Device.SerialNumber);
 
             // Snapshot the camera's image settings before anything is applied: a newly added camera starts with
             // these values in XProtect (BuildDevices), so adding it never changes the picture.
@@ -95,7 +95,7 @@ namespace EdgerecDriver
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read edgerec's stream settings: {0}", ex.Message);
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read EdgeRec's stream settings: {0}", ex.Message);
             }
 
             // Image settings are written to the camera only when XProtect reports a change (OnSettingsChanged).
@@ -144,7 +144,7 @@ namespace EdgerecDriver
             {
                 EdgeConfig result = Client.SetConfig(values);
                 StreamConfig = result;
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "stream settings sent to edgerec ({0}): {1} (not an error)",
+                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "stream settings sent to EdgeRec ({0}): {1} (not an error)",
                     result.Changed ? "applied" : "already in effect", text);
             }
             catch (Exception ex)
@@ -204,7 +204,7 @@ namespace EdgerecDriver
                 }
                 catch (Exception ex)
                 {
-                    Toolbox.Log.Trace("edgerec connection check failed: {0}", ex.Message);
+                    Toolbox.Log.Trace("EdgeRec connection check failed: {0}", ex.Message);
                     ok = false;
                 }
 

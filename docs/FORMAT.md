@@ -1,4 +1,4 @@
-# edgerec storage format and API
+# EdgeRec Axis storage format and API
 
 ## Tracks
 

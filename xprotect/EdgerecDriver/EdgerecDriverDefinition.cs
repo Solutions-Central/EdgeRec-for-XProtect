@@ -15,7 +15,7 @@ namespace EdgerecDriver
         public static readonly ProductDefinition Product = new ProductDefinition
         {
             Id = new Guid("b2e94d17-8f35-4c0a-a6d1-5e7b3f9c2a68"),
-            Name = "Axis camera with edgerec",
+            Name = "EdgeRec Axis",
         };
 
         public static readonly Guid Camera = new Guid("4f8d2a6c-1b93-4e57-8c0f-d6a3e9b17254");
@@ -36,7 +36,7 @@ namespace EdgerecDriver
 
         protected override DriverInfo CreateDriverInfo()
         {
-            var info = new DriverInfo(Ids.HardwareId, "Edgerec", "Edgerec", Version, new[] { Ids.Product });
+            var info = new DriverInfo(Ids.HardwareId, "EdgeRec Axis", "EdgeRec", Version, new[] { Ids.Product });
             info.MaxHardwarePerProcess = 32;
             return info;
         }
