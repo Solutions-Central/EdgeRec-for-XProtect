@@ -28,7 +28,6 @@ namespace EdgeRec.Plugin.Views
         private readonly UiButton _refresh;
         private readonly UiButton _report;
         private FleetSnapshot _snapshot;
-        private bool _busy;
 
         public FleetPage()
         {
@@ -50,18 +49,26 @@ namespace EdgeRec.Plugin.Views
         /// <summary>Reads the cameras (again, if <paramref name="refresh"/>) and shows them.</summary>
         public void Reload(bool refresh)
         {
-            if (_busy) return;
+            int request = BeginLoad();
             SetBusy(true);
+            if (!Loaded) ShowReading("Reading the EdgeRec cameras…");
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             Background(
-                () => Fleet.Load(null, refresh, (done, total) => UI(() => _header.Meta = "Reading cameras… " + done + " of " + total)),
+                () => Fleet.Load(null, refresh, (done, total) => UI(() =>
+                {
+                    if (Loading) _header.Meta = "Reading cameras… " + done + " of " + total;
+                })),
                 snapshot =>
                 {
+                    if (!EndLoad(request)) return;
                     SetBusy(false);
                     Bind(snapshot);
+                    Note(snapshot.Cameras.Count + " camera(s) read in " + watch.ElapsedMilliseconds + " ms");
                     CheckReleases();
                 },
                 ex =>
                 {
+                    if (!EndLoad(request)) return;
                     SetBusy(false);
                     _header.Meta = string.Empty;
                     _banner.Show(HealthLevel.Critical, "The EdgeRec cameras could not be read. " + Fmt.Sentence(ex.Message));
@@ -182,9 +189,16 @@ namespace EdgeRec.Plugin.Views
             }
         }
 
+        protected override void AutoLoad() => Reload(false);
+
+        private void ShowReading(string text)
+        {
+            _banner.Show(HealthLevel.Neutral, text);
+            Relayout();
+        }
+
         private void SetBusy(bool busy)
         {
-            _busy = busy;
             _refresh.Enabled = _report.Enabled = !busy;
             if (busy) _header.Meta = "Reading cameras…";
         }

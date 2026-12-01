@@ -97,12 +97,26 @@ namespace EdgeRec.Plugin
     {
         private ProductPage _detail;
 
-        public override void Init()
+        public override void Close()
         {
         }
 
-        public override void Close()
+        /// <summary>Called when the Management Client starts: reads the cameras in the background, so the pages open on data.</summary>
+        public override void Init()
         {
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                try
+                {
+                    var watch = System.Diagnostics.Stopwatch.StartNew();
+                    FleetSnapshot snapshot = Fleet.Load(null, false);
+                    PageBase.Diagnostics?.Invoke("warm-up: " + snapshot.Cameras.Count + " camera(s) read in " + watch.ElapsedMilliseconds + " ms");
+                }
+                catch (Exception ex)
+                {
+                    PageBase.Diagnostics?.Invoke("warm-up failed: " + ex.Message);
+                }
+            });
         }
 
         public override string GetItemName() => "EdgeRec Product";
@@ -213,7 +227,22 @@ namespace EdgeRec.Plugin
             Controls.Add(_page);
         }
 
-        public override void Init(Item item) => _page.Reload(false);
+        /// <summary>The host's size, never the page's content: the page scrolls inside it.</summary>
+        public override Size GetPreferredSize(Size proposedSize) => Parent != null ? Parent.ClientSize : base.GetPreferredSize(proposedSize);
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            if (Parent == null) return;
+            AutoSize = false;
+            Dock = DockStyle.Fill;
+        }
+
+        public override void Init(Item item)
+        {
+            PageBase.Diagnostics?.Invoke("FleetOverview: Init");
+            _page.Reload(false);
+        }
 
         public override void Close()
         {
@@ -229,6 +258,17 @@ namespace EdgeRec.Plugin
         {
             Dock = DockStyle.Fill;
             Controls.Add(_page);
+        }
+
+        /// <summary>The host's size, never the page's content: the page scrolls inside it.</summary>
+        public override Size GetPreferredSize(Size proposedSize) => Parent != null ? Parent.ClientSize : base.GetPreferredSize(proposedSize);
+
+        protected override void OnParentChanged(EventArgs e)
+        {
+            base.OnParentChanged(e);
+            if (Parent == null) return;
+            AutoSize = false;
+            Dock = DockStyle.Fill;
         }
 
         public override void Init(Item item) => _page.ShowProduct(item == null ? EdgeRecProduct.Axis : EdgeRecProduct.ById(item.FQID.ObjectId) ?? EdgeRecProduct.Axis);

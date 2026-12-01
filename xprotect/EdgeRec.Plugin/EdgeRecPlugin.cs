@@ -43,6 +43,8 @@ namespace EdgeRec.Plugin
         public override void Init()
         {
             if (EnvironmentManager.Instance.EnvironmentType != EnvironmentType.Administration) return;
+            Ui.PageBase.Diagnostics = text => EnvironmentManager.Instance.Log(false, "EdgeRec", text);
+            Ui.PageBase.Verbose = false; // true writes every load step to the log (to check a host's call order)
             _nodes = EdgeRecTree.Nodes();
         }
 

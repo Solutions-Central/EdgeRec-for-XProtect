@@ -27,6 +27,7 @@ namespace EdgeRec.Plugin.Views
         private readonly KeyValueCard _app = new KeyValueCard();
         private readonly KeyValueCard _recording = new KeyValueCard { Title = "Recording" };
         private readonly KeyValueCard _sd = new KeyValueCard { Title = "SD Card" };
+        private readonly TableCard _list = new TableCard { Title = "EdgeRec Cameras" };
         private readonly UiButton _refresh;
         private readonly UiButton _web;
         private readonly UiButton _update;
@@ -34,8 +35,9 @@ namespace EdgeRec.Plugin.Views
         private CameraStatus _status;
         private string _cameraId;
         private string _name;
-        private bool _busy;
         private bool _updating;
+        private bool? _listMode;
+        private FleetSnapshot _all = new FleetSnapshot(new CameraStatus[0], DateTime.Now);
 
         public CameraPage()
         {
@@ -46,12 +48,19 @@ namespace EdgeRec.Plugin.Views
             _tiles.Controls.AddRange(new Control[] { _retention, _card, _life, _today, _perDay, _bitrate });
             _charts.Controls.AddRange(new Control[] { _hours, _days });
             _details.Controls.AddRange(new Control[] { _camera, _app, _recording, _sd });
-            Content.Controls.AddRange(new Control[] { _header, _banner, _tiles, _charts, _details });
+            CameraTable.FleetColumns(_list);
+            _list.EmptyText = "No EdgeRec cameras yet.";
             _refresh.Click += (s, e) => Reload(true);
             _web.Click += (s, e) => OpenWebPage();
             _update.Click += (s, e) => UpdateApp();
             _report.Click += (s, e) =>
             {
+                if (_cameraId == null)
+                {
+                    ReportDialog.Open(this, _all, ReportDialog.Scopes(_all, null, null));
+                    return;
+                }
+
                 if (_status == null) return;
                 FleetSnapshot all = new FleetSnapshot((Fleet.ListIfRead() ?? new List<FleetCamera>()).Select(c => Fleet.Cached(c.Id)).Where(c => c != null), DateTime.Now);
                 if (!all.Cameras.Any(c => c.CameraId == _status.CameraId)) all = new FleetSnapshot(all.Cameras.Concat(new[] { _status }), DateTime.Now);
@@ -63,20 +72,48 @@ namespace EdgeRec.Plugin.Views
         /// <summary>Shows a camera (by its XProtect id) and reads it.</summary>
         public void ShowCamera(string cameraId, string name)
         {
+            Trace("show " + name);
+            if (!string.Equals(cameraId, _cameraId, StringComparison.OrdinalIgnoreCase)) ForgetLoaded();
             _cameraId = cameraId;
             _name = name;
+            SetMode(false);
             CameraStatus cached = Fleet.Cached(cameraId);
             if (cached != null) Bind(cached);
             else
             {
-                Clear();
+                Blank();
                 _header.Title = name;
             }
 
             Reload(false);
         }
 
+        /// <summary>
+        /// No camera selected (the Management Client clears the page, or shows it for the Cameras node itself): the page lists
+        /// every EdgeRec camera instead.
+        /// </summary>
         public void Clear()
+        {
+            Trace("clear");
+            _cameraId = null;
+            _status = null;
+            ForgetLoaded();
+            SetMode(true);
+            _header.Title = "EdgeRec Cameras";
+            _header.Subtitle = "Every EdgeRec camera on this site. Select a camera in the list on the left for its recording time, card and history.";
+            _header.SetPill(HealthLevel.Neutral, null);
+            _header.Meta = string.Empty;
+            _web.Enabled = _update.Enabled = false;
+            _update.Text = "Update App";
+            _report.Enabled = _all.Cameras.Count > 0;
+            BindList(_all);
+            if (IsHandleCreated) BeginInvoke(new Action(() => EnsureLoaded("no camera selected")));
+        }
+
+        protected override bool CanLoad => true;
+
+        /// <summary>Empties the camera content while a camera is read.</summary>
+        private void Blank()
         {
             _status = null;
             _header.Title = _name ?? "Camera";
@@ -94,10 +131,21 @@ namespace EdgeRec.Plugin.Views
 
         public void Reload(bool refresh)
         {
-            if (_busy || _cameraId == null) return;
+            if (_cameraId == null)
+            {
+                ReloadList(refresh);
+                return;
+            }
+
             string cameraId = _cameraId;
-            _busy = true;
+            int request = BeginLoad();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             _refresh.Enabled = false;
+            if (_status == null)
+            {
+                _banner.Show(HealthLevel.Neutral, "Reading the camera…");
+                Relayout();
+            }
             _header.Meta = "Reading the camera…";
             Background(
                 () =>
@@ -120,14 +168,16 @@ namespace EdgeRec.Plugin.Views
                 },
                 status =>
                 {
-                    _busy = false;
+                    if (!EndLoad(request)) return;
                     _refresh.Enabled = true;
-                    if (cameraId == _cameraId) Bind(status);
+                    if (cameraId != _cameraId) return;
+                    Bind(status);
+                    Note(status.Name + " read in " + watch.ElapsedMilliseconds + " ms");
                     CheckRelease(status.Product);
                 },
                 ex =>
                 {
-                    _busy = false;
+                    if (!EndLoad(request)) return;
                     _refresh.Enabled = true;
                     _header.Meta = string.Empty;
                     _banner.Show(HealthLevel.Critical, "The camera could not be read. " + Fmt.Sentence(ex.Message));
@@ -137,6 +187,7 @@ namespace EdgeRec.Plugin.Views
 
         public void Bind(CameraStatus c)
         {
+            SetMode(false);
             _status = c;
             _cameraId = c.CameraId;
             _name = c.Name;
@@ -212,10 +263,69 @@ namespace EdgeRec.Plugin.Views
             Relayout();
         }
 
+        protected override void AutoLoad() => Reload(false);
+
+        /// <summary>Shows either the camera content or the list of cameras.</summary>
+        private void SetMode(bool list)
+        {
+            if (_listMode == list) return;
+            _listMode = list;
+            Content.SuspendLayout();
+            Content.Controls.Clear();
+            Content.Controls.AddRange(list
+                ? new Control[] { _header, _banner, _list }
+                : new Control[] { _header, _banner, _tiles, _charts, _details });
+            Content.ResumeLayout(false);
+            ApplyPalette();
+            Relayout();
+        }
+
+        private void ReloadList(bool refresh)
+        {
+            int request = BeginLoad();
+            _refresh.Enabled = false;
+            if (_all.Cameras.Count == 0)
+            {
+                _banner.Show(HealthLevel.Neutral, "Reading the EdgeRec cameras…");
+                Relayout();
+            }
+
+            Background(
+                () => Fleet.Load(null, refresh),
+                snapshot =>
+                {
+                    if (!EndLoad(request)) return;
+                    _refresh.Enabled = true;
+                    _all = snapshot;
+                    if (_cameraId == null) BindList(snapshot);
+                },
+                ex =>
+                {
+                    if (!EndLoad(request)) return;
+                    _refresh.Enabled = true;
+                    _banner.Show(HealthLevel.Critical, "The EdgeRec cameras could not be read. " + Fmt.Sentence(ex.Message));
+                    Relayout();
+                });
+        }
+
+        private void BindList(FleetSnapshot snapshot)
+        {
+            int n = snapshot.Cameras.Count;
+            _list.Note = n == 0 ? null : n == 1 ? "1 camera" : n + " cameras";
+            CameraTable.FillFleet(_list, snapshot.Cameras, c => Updater.KnownVersion(c.Product));
+            var problems = Metrics.Problems(snapshot.Cameras);
+            if (problems != null) _banner.Show(problems.Value.Level, problems.Value.Message);
+            else if (Loaded || n > 0) _banner.Clear();
+            _report.Enabled = n > 0;
+            if (n > 0) _header.Meta = "Updated " + Fmt.Clock(snapshot.ReadAt);
+            Relayout();
+        }
+
         protected override void ApplyPalette()
         {
             base.ApplyPalette();
             _header?.ApplyPalette();
+            _list?.ApplyPalette();
         }
 
         private void BindUpdateButton()

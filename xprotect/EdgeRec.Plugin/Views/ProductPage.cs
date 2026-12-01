@@ -27,9 +27,7 @@ namespace EdgeRec.Plugin.Views
         private FleetSnapshot _snapshot = new FleetSnapshot(new CameraStatus[0], DateTime.Now);
         private string _releaseError;
         private bool _checking;
-        private bool _busy;
         private bool _updating;
-        private int _generation;
 
         public ProductPage()
         {
@@ -64,8 +62,10 @@ namespace EdgeRec.Plugin.Views
         /// <summary>Shows a product's cameras; reads them unless <paramref name="load"/> is false.</summary>
         public void ShowProduct(EdgeRecProduct product, bool load = true)
         {
+            Trace("show " + (product?.Name ?? "(none)") + (load ? string.Empty : " (no load)"));
+            EdgeRecProduct previous = _product;
             _product = product ?? EdgeRecProduct.Axis;
-            _generation++;
+            if (_product != previous) Clear();
             _header.Title = _product.Name;
             _header.Subtitle = _product.Description;
             _table.Title = _product.Name + " Cameras";
@@ -75,28 +75,40 @@ namespace EdgeRec.Plugin.Views
             CheckForUpdates(false);
         }
 
+        /// <summary>Empties the camera table (the Management Client clears a detail page before filling it again).</summary>
         public void Clear()
         {
-            _generation++;
+            Trace("clear");
             _snapshot = new FleetSnapshot(new CameraStatus[0], DateTime.Now);
             _table.Grid.Rows.Clear();
         }
 
         public void Reload(bool refresh)
         {
-            if (_busy) return;
-            int generation = _generation;
+            int request = BeginLoad();
             EdgeRecProduct product = _product;
             SetBusy(true);
+            if (_snapshot.Cameras.Count == 0)
+            {
+                _banner.Show(HealthLevel.Neutral, "Reading the " + product.Name + " cameras…");
+                Relayout();
+            }
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             Background(
-                () => Fleet.Load(c => c.Product == product, refresh, (done, total) => UI(() => _header.Meta = "Reading cameras… " + done + " of " + total)),
+                () => Fleet.Load(c => c.Product == product, refresh, (done, total) => UI(() =>
+                {
+                    if (Loading) _header.Meta = "Reading cameras… " + done + " of " + total;
+                })),
                 snapshot =>
                 {
+                    if (!EndLoad(request)) return;
                     SetBusy(false);
-                    if (generation == _generation) Bind(snapshot);
+                    Bind(snapshot);
+                    Note(product.Name + ": " + snapshot.Cameras.Count + " camera(s) read in " + watch.ElapsedMilliseconds + " ms");
                 },
                 ex =>
                 {
+                    if (!EndLoad(request)) return;
                     SetBusy(false);
                     _header.Meta = string.Empty;
                     _banner.Show(HealthLevel.Critical, "The " + product.Name + " cameras could not be read. " + Fmt.Sentence(ex.Message));
@@ -210,7 +222,7 @@ namespace EdgeRec.Plugin.Views
                 ("Camera App Shipped with the Driver", shipped?.ToString() ?? "–", "Installed on new cameras automatically"),
                 ("Cameras Up to Date", release == null ? "–" : (cams.Count - behind) + " of " + cams.Count, upToDateDetail),
                 ("Last Checked", checkedAt == null ? "Not yet" : Fmt.When(checkedAt.Value), "Updates pause a camera's video for about 30 seconds"));
-            bool idle = !_updating && !_busy;
+            bool idle = !_updating && !Loading;
             _updates.Check.Enabled = idle && !_checking && _product.HasReleaseFeed;
             _updates.UpdateSelected.Enabled = idle && release != null && SelectedCameras().Any(CanUpdate);
             _updates.UpdateAll.Enabled = idle && release != null && behind > 0;
@@ -313,9 +325,14 @@ namespace EdgeRec.Plugin.Views
             }
         }
 
+        protected override void AutoLoad()
+        {
+            Reload(false);
+            CheckForUpdates(false);
+        }
+
         private void SetBusy(bool busy)
         {
-            _busy = busy;
             _refresh.Enabled = !busy;
             if (busy) _header.Meta = "Reading cameras…";
             BindUpdates();
