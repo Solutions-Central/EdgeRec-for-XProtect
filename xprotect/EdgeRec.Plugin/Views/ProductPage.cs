@@ -209,8 +209,11 @@ namespace EdgeRec.Plugin.Views
                     behind == 0 ? HealthLevel.Good : (HealthLevel?)null, behind > 0);
             }
 
-            string latestValue = release != null ? release.Version + (release.Published != null ? " · " + release.Published.Value.ToString("MMMM d, yyyy") : string.Empty) : _checking ? "Checking…" : "Unknown";
-            string latestDetail = release != null ? "github.com/" + ReleaseFeed.Repository : _releaseError ?? (_product.HasReleaseFeed ? "Not checked yet" : "No update source yet");
+            string suite = release?.Tag == null ? null : "XProtect EdgeRec " + release.Tag.TrimStart('v');
+            string latestValue = release != null ? release.Version + (suite != null ? " · in " + suite : string.Empty) : _checking ? "Checking…" : "Unknown";
+            string latestDetail = release != null
+                ? (release.Published != null ? release.Published.Value.ToString("MMMM d, yyyy") + " · " : string.Empty) + "github.com/" + ReleaseFeed.Repository
+                : _releaseError ?? (_product.HasReleaseFeed ? "Not checked yet" : "No update source yet");
             List<CameraStatus> behindCams = release == null ? new List<CameraStatus>() : cams.Where(c => c.UpdateAvailable(release.Version)).ToList();
             string upToDateDetail = release == null ? "Needs the latest release"
                 : behindCams.Count == 0 ? "All cameras run the latest app"
@@ -218,7 +221,7 @@ namespace EdgeRec.Plugin.Views
                 : behindCams.Count + " cameras are on older versions";
             DateTime? checkedAt = Updater.CheckedAt;
             _updates.SetFacts(
-                ("Latest Release", latestValue, latestDetail),
+                ("Latest Camera App", latestValue, latestDetail),
                 ("Camera App Shipped with the Driver", shipped?.ToString() ?? "–", "Installed on new cameras automatically"),
                 ("Cameras Up to Date", release == null ? "–" : (cams.Count - behind) + " of " + cams.Count, upToDateDetail),
                 ("Last Checked", checkedAt == null ? "Not yet" : Fmt.When(checkedAt.Value), "Updates pause a camera's video for about 30 seconds"));

@@ -62,7 +62,7 @@ namespace EdgeRec.XpCheck
                     {
                         int w = Array.IndexOf(args, "--width");
                         string folder = args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : @"C:\rsre\ui";
-                        return RenderUi(folder, args.Contains("--dark"), w > 0 ? int.Parse(args[w + 1]) : 1400);
+                        return RenderUi(folder, args.Contains("--dark"), w > 0 ? int.Parse(args[w + 1]) : 1400, args.Contains("--demo"));
                     }
                     case "update":
                         return UpdateCamera(args[1], args[2]);
@@ -249,10 +249,10 @@ namespace EdgeRec.XpCheck
         /// Renders the EdgeRec pages with the site's real cameras to PNG files (and writes a report), the way the Management
         /// Client shows them: ui [folder] [--dark] [--width N].
         /// </summary>
-        private static int RenderUi(string folder, bool dark, int width)
+        private static int RenderUi(string folder, bool dark, int width, bool demo)
         {
             System.IO.Directory.CreateDirectory(folder);
-            EdgeRec.Plugin.FleetSnapshot snapshot = EdgeRec.Plugin.Fleet.Load(null, true);
+            EdgeRec.Plugin.FleetSnapshot snapshot = demo ? Demo.Fleet() : EdgeRec.Plugin.Fleet.Load(null, true);
             try
             {
                 EdgeRec.Plugin.Updater.Latest(EdgeRec.Plugin.EdgeRecProduct.Axis, false);
@@ -262,7 +262,7 @@ namespace EdgeRec.XpCheck
                 Console.WriteLine("release check failed: " + ex.Message);
             }
 
-            string site = EdgeRec.Plugin.Fleet.SiteName();
+            string site = demo ? "HQ" : EdgeRec.Plugin.Fleet.SiteName();
             Exception failure = null;
             var thread = new Thread(() =>
             {
@@ -285,12 +285,17 @@ namespace EdgeRec.XpCheck
                         RenderPage(page, () => page.Bind(c), System.IO.Path.Combine(folder, "camera" + (++i) + suffix + ".png"), width);
                     }
 
+                    var list = new EdgeRec.Plugin.Views.CameraPage();
+                    RenderPage(list, () => list.ShowAll(snapshot), System.IO.Path.Combine(folder, "cameras" + suffix + ".png"), width);
+
                     using (System.Windows.Forms.Form dialog = EdgeRec.Plugin.Views.ReportDialog.Preview(snapshot, EdgeRec.Plugin.Views.ReportDialog.Scopes(snapshot, null, null)))
                     {
                         dialog.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
                         dialog.Location = new System.Drawing.Point(-10000, -10000);
                         dialog.ShowInTaskbar = false;
                         dialog.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        CoverEditFields(dialog, dialog);
                         System.Windows.Forms.Application.DoEvents();
                         using (var bmp = new System.Drawing.Bitmap(dialog.Width, dialog.Height))
                         {
@@ -321,6 +326,49 @@ namespace EdgeRec.XpCheck
             foreach (string f in System.IO.Directory.GetFiles(folder))
                 Console.WriteLine($"  {System.IO.Path.GetFileName(f),-24} {new System.IO.FileInfo(f).Length,9}");
             return 0;
+        }
+
+        /// <summary>
+        /// DrawToBitmap cannot draw native text boxes and combo boxes; lay a label with the same text over each, so a
+        /// rendered dialog shows what the real one shows.
+        /// </summary>
+        private static void CoverEditFields(System.Windows.Forms.Form form, System.Windows.Forms.Control root)
+        {
+            foreach (System.Windows.Forms.Control c in root.Controls.Cast<System.Windows.Forms.Control>().ToList())
+            {
+                if (c is System.Windows.Forms.TextBox || c is System.Windows.Forms.ComboBox)
+                {
+                    var label = new System.Windows.Forms.Label
+                    {
+                        Text = " " + c.Text + (c is System.Windows.Forms.ComboBox ? string.Empty : string.Empty),
+                        Bounds = new System.Drawing.Rectangle(form.PointToClient(c.Parent.PointToScreen(c.Location)), c.Size),
+                        BorderStyle = System.Windows.Forms.BorderStyle.FixedSingle,
+                        BackColor = System.Drawing.Color.White,
+                        ForeColor = System.Drawing.Color.FromArgb(0x0b, 0x0b, 0x0b),
+                        Font = c.Font,
+                        TextAlign = System.Drawing.ContentAlignment.MiddleLeft,
+                        AutoSize = false,
+                    };
+                    if (c is System.Windows.Forms.ComboBox)
+                    {
+                        label.Paint += (s, e) =>
+                        {
+                            var r = ((System.Windows.Forms.Control)s).ClientRectangle;
+                            int cx = r.Right - 12, cy = r.Height / 2;
+                            using (var b = new System.Drawing.SolidBrush(System.Drawing.Color.FromArgb(0x52, 0x51, 0x4e)))
+                                e.Graphics.FillPolygon(b, new[] { new System.Drawing.Point(cx - 4, cy - 2), new System.Drawing.Point(cx + 4, cy - 2), new System.Drawing.Point(cx, cy + 3) });
+                        };
+                    }
+
+                    form.Controls.Add(label);
+                    label.SendToBack(); // DrawToBitmap paints children in reverse z-order: last in z-order ends on top
+
+                }
+                else if (c.HasChildren)
+                {
+                    CoverEditFields(form, c);
+                }
+            }
         }
 
         private static void RenderPage(EdgeRec.Plugin.Ui.PageBase page, Action bind, string path, int width)

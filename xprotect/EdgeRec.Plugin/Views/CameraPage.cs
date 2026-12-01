@@ -112,6 +112,13 @@ namespace EdgeRec.Plugin.Views
 
         protected override bool CanLoad => true;
 
+        /// <summary>Shows the list of every EdgeRec camera from cameras already read (for rendering the page).</summary>
+        internal void ShowAll(FleetSnapshot snapshot)
+        {
+            _all = snapshot;
+            Clear();
+        }
+
         /// <summary>Empties the camera content while a camera is read.</summary>
         private void Blank()
         {
@@ -243,7 +250,7 @@ namespace EdgeRec.Plugin.Views
                 ("Version", c.AppVersion?.ToString() ?? (live ? "Not installed" : null)),
                 ("Status", live ? Fmt.Sentence(c.AppState) : null),
                 ("Shipped with the Driver", c.ShippedVersion?.ToString()),
-                ("Latest Release", release?.Version.ToString() ?? (product.HasReleaseFeed ? "Not checked yet" : "No update source yet")));
+                ("Latest Camera App", release?.Version.ToString() ?? (product.HasReleaseFeed ? "Not checked yet" : "No update source yet")));
             _recording.SetItems(
                 ("Mode", c.AppAnswered ? c.RecordingModeText : null),
                 ("Main Stream", c.Main.ToString()),
