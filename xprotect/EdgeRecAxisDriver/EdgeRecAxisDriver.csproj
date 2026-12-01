@@ -17,6 +17,14 @@
     <Reference Include="System.Net.Http" />
   </ItemGroup>
 
+  <!-- Without ../xp-metadata, EdgeRecAxis.Client uses the compiled XpMetadata.Core in ../lib. The driver uses it directly
+       too, and a DLL reference is not passed on the way a project reference is. -->
+  <ItemGroup Condition="!Exists('..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj')">
+    <Reference Include="XpMetadata.Core">
+      <HintPath>..\lib\XpMetadata.Core.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
   <ItemGroup>
     <None Update="EdgeRecAxisDriver.def" CopyToOutputDirectory="PreserveNewest" />
     <!-- The camera app the driver installs (built by ../../build.sh); deployed next to the driver. -->
