@@ -1,21 +1,35 @@
 param([string]$From = 'C:\rsre\setup')
-# Installs the EdgeRec Axis setup plug-in (EdgerecSetup.dll + plugin.def) on the Event Server and restarts it.
+# Installs the EdgeRec Axis setup plug-in (EdgeRecAxisSetup.dll + plugin.def) on the Event Server and restarts it.
 # Runs ON the XProtect server. The plug-in gives newly added EdgeRec Axis cameras their XProtect settings once.
 $ErrorActionPreference = 'Stop'
-$target = Join-Path $env:ProgramFiles 'Milestone\MIPPlugins\EdgerecSetup'
+$plugins = Join-Path $env:ProgramFiles 'Milestone\MIPPlugins'
+$target = Join-Path $plugins 'EdgeRecAxisSetup'
+$oldTarget = Join-Path $plugins 'EdgerecSetup'                     # before the rename to EdgeRec Axis
+$state = Join-Path $env:ProgramData 'EdgeRecAxis\setup-applied.txt'  # devices already set up
+$oldState = Join-Path $env:ProgramData 'Edgerec\setup-applied.txt'
 $svc = 'MilestoneEventServerService'
 
 Stop-Service $svc
 try {
-  New-Item -ItemType Directory -Force $target | Out-Null
-  foreach ($f in 'EdgerecSetup.dll', 'EdgerecSetup.pdb', 'plugin.def') {
-    # The Event Server process can hold the old DLL for a few seconds after the service reports stopped.
-    for ($i = 1; ; $i++) {
-      try { Copy-Item (Join-Path $From $f) $target -Force; break }
-      catch { if ($i -ge 30) { throw }; Start-Sleep -Seconds 1 }
-    }
+  # The Event Server process can hold the old DLLs for a few seconds after the service reports stopped.
+  function Invoke-Retry([scriptblock]$Action) {
+    for ($i = 1; ; $i++) { try { & $Action; return } catch { if ($i -ge 30) { throw }; Start-Sleep -Seconds 1 } }
   }
-  Get-ChildItem $target | ForEach-Object { '  {0,-20} {1,8} {2:s}' -f $_.Name, $_.Length, $_.LastWriteTime }
+  if (Test-Path $oldTarget) {
+    Invoke-Retry { Remove-Item $oldTarget -Recurse -Force }
+    "removed the old plug-in folder $oldTarget"
+  }
+  if ((Test-Path $oldState) -and -not (Test-Path $state)) {
+    New-Item -ItemType Directory -Force (Split-Path $state) | Out-Null
+    Copy-Item $oldState $state
+    Remove-Item (Split-Path $oldState) -Recurse -Force
+    "moved the list of set-up devices to $state"
+  }
+  New-Item -ItemType Directory -Force $target | Out-Null
+  foreach ($f in 'EdgeRecAxisSetup.dll', 'EdgeRecAxisSetup.pdb', 'plugin.def') {
+    Invoke-Retry { Copy-Item (Join-Path $From $f) $target -Force }
+  }
+  Get-ChildItem $target | ForEach-Object { '  {0,-24} {1,8} {2:s}' -f $_.Name, $_.Length, $_.LastWriteTime }
 } finally {
   "starting '$((Get-Service $svc).DisplayName)'"
   Start-Service $svc

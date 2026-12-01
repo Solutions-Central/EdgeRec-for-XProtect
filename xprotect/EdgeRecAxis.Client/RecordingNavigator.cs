@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace Edgerec.Client
+namespace EdgeRecAxis.Client
 {
     /// <summary>
     /// Moves through one track's recordings on the camera a group of pictures at a time, fetching segments as needed
@@ -11,11 +11,11 @@ namespace Edgerec.Client
     public sealed class RecordingNavigator
     {
         private const int CacheSize = 8;
-        private readonly EdgerecClient _client;
+        private readonly EdgeRecAxisClient _client;
         private readonly EdgeTrack _track;
         private readonly LinkedList<Segment> _cache = new LinkedList<Segment>();
 
-        public RecordingNavigator(EdgerecClient client, EdgeTrack track)
+        public RecordingNavigator(EdgeRecAxisClient client, EdgeTrack track)
         {
             _client = client;
             _track = track;

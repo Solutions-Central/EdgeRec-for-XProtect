@@ -3,26 +3,26 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Security;
-using Edgerec.Client;
+using EdgeRecAxis.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Data.Settings;
 using VideoOS.Platform.DriverFramework.Exceptions;
 using VideoOS.Platform.DriverFramework.Managers;
 using VideoOS.Platform.DriverFramework.Utilities;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
-    /// <summary>Holds the HTTP client for one camera and checks every 15 s that edgerec still answers.</summary>
-    public class EdgerecConnectionManager : ConnectionManager
+    /// <summary>Holds the HTTP client for one camera and checks every 15 s that EdgeRec Axis still answers.</summary>
+    public class EdgeRecAxisConnectionManager : ConnectionManager
     {
         private static readonly TimeSpan CheckPeriod = TimeSpan.FromSeconds(15);
         private readonly object _lock = new object();
-        private EdgerecClient _client;
+        private EdgeRecAxisClient _client;
         private bool _connected;
         private DateTime _lastCheck = DateTime.MinValue;
         private bool _watchingSettings;
 
-        public EdgerecConnectionManager(EdgerecContainer container)
+        public EdgeRecAxisConnectionManager(EdgeRecAxisContainer container)
             : base(container)
         {
         }
@@ -34,16 +34,16 @@ namespace EdgerecDriver
         /// <summary>The camera's ImageSource.I0 parameters as read on the last connect (kept after Close).</summary>
         public IDictionary<string, string> CameraImageParams { get; private set; }
 
-        /// <summary>edgerec's recording stream settings as read on the last connect (kept after Close).</summary>
+        /// <summary>EdgeRec Axis's recording stream settings as read on the last connect (kept after Close).</summary>
         public EdgeConfig StreamConfig { get; private set; }
 
-        public EdgerecClient Client
+        public EdgeRecAxisClient Client
         {
             get
             {
                 lock (_lock)
                 {
-                    return _client ?? throw new ConnectionLostException("not connected to EdgeRec");
+                    return _client ?? throw new ConnectionLostException("not connected to EdgeRec Axis");
                 }
             }
         }
@@ -51,7 +51,7 @@ namespace EdgerecDriver
         public override void Connect(Uri uri, string userName, SecureString password, ICollection<HardwareSetting> hardwareSettings)
         {
             Close();
-            var client = new EdgerecClient(uri, new NetworkCredential(userName, password));
+            var client = new EdgeRecAxisClient(uri, new NetworkCredential(userName, password));
             try
             {
                 Status = client.GetStatus();
@@ -65,8 +65,8 @@ namespace EdgerecDriver
             catch (Exception ex)
             {
                 client.Dispose();
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "EdgeRec not reachable on {0}: {1}", uri, ex.Message);
-                throw new ConnectionLostException("EdgeRec not reachable on " + uri + ": " + ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "EdgeRec Axis not reachable on {0}: {1}", uri, ex.Message);
+                throw new ConnectionLostException("EdgeRec Axis not reachable on " + uri + ": " + ex.Message);
             }
 
             lock (_lock)
@@ -76,7 +76,7 @@ namespace EdgerecDriver
                 _lastCheck = DateTime.UtcNow;
             }
 
-            Toolbox.Log.Trace("EdgeRec {0} connected on {1}: {2} {3}", Status.Version, uri, Device.ProductName, Device.SerialNumber);
+            Toolbox.Log.Trace("EdgeRec Axis {0} connected on {1}: {2} {3}", Status.Version, uri, Device.ProductName, Device.SerialNumber);
 
             // Snapshot the camera's image settings before anything is applied: a newly added camera starts with
             // these values in XProtect (BuildDevices), so adding it never changes the picture.
@@ -86,7 +86,7 @@ namespace EdgerecDriver
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read the camera's image settings: {0}", ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "could not read the camera's image settings: {0}", ex.Message);
             }
 
             try
@@ -95,7 +95,7 @@ namespace EdgerecDriver
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not read EdgeRec's stream settings: {0}", ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "could not read EdgeRec Axis's stream settings: {0}", ex.Message);
             }
 
             // Image settings are written to the camera only when XProtect reports a change (OnSettingsChanged).
@@ -118,7 +118,7 @@ namespace EdgerecDriver
                 .ToList();
             if (desired.Count > 0)
             {
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "XProtect sent {0} image setting(s): {1} (not an error)",
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "XProtect sent {0} image setting(s): {1} (not an error)",
                     desired.Count, string.Join(", ", desired.Select(d => d.Key + "=" + d.Value)));
                 ApplyImageSettings(desired, "changed in XProtect");
             }
@@ -136,7 +136,7 @@ namespace EdgerecDriver
             if (stream.Count > 0) ApplyStreamSettings(stream);
         }
 
-        /// <summary>Sends stream/recording settings to edgerec, which applies them all or none and saves them on the camera.</summary>
+        /// <summary>Sends stream/recording settings to EdgeRec Axis, which applies them all or none and saves them on the camera.</summary>
         private void ApplyStreamSettings(Dictionary<string, string> values)
         {
             string text = string.Join(", ", values.Select(v => v.Key + "=" + v.Value));
@@ -144,12 +144,12 @@ namespace EdgerecDriver
             {
                 EdgeConfig result = Client.SetConfig(values);
                 StreamConfig = result;
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "stream settings sent to EdgeRec ({0}): {1} (not an error)",
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "stream settings sent to EdgeRec Axis ({0}): {1} (not an error)",
                     result.Changed ? "applied" : "already in effect", text);
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not apply stream settings {0}: {1}", text, ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "could not apply stream settings {0}: {1}", text, ex.Message);
             }
         }
 
@@ -158,22 +158,22 @@ namespace EdgerecDriver
             if (desired.Count == 0) return;
             try
             {
-                EdgerecClient client = Client;
+                EdgeRecAxisClient client = Client;
                 Dictionary<string, string> changes = ImageSettings.Differences(desired, client.GetParameters(ImageSettings.Group));
                 if (changes.Count == 0) return;
                 client.SetParameters(changes);
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "image settings written to the camera ({0}): {1} (not an error)",
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "image settings written to the camera ({0}): {1} (not an error)",
                     why, string.Join(", ", changes.Select(c => c.Key + "=" + c.Value)));
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(EdgerecConnectionManager), "could not write image settings ({0}): {1}", why, ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisConnectionManager), "could not write image settings ({0}): {1}", why, ex.Message);
             }
         }
 
         public override void Close()
         {
-            EdgerecClient old;
+            EdgeRecAxisClient old;
             lock (_lock)
             {
                 old = _client;
@@ -188,7 +188,7 @@ namespace EdgerecDriver
         {
             get
             {
-                EdgerecClient client;
+                EdgeRecAxisClient client;
                 lock (_lock)
                 {
                     if (_client == null || DateTime.UtcNow - _lastCheck < CheckPeriod) return _connected;
@@ -204,7 +204,7 @@ namespace EdgerecDriver
                 }
                 catch (Exception ex)
                 {
-                    Toolbox.Log.Trace("EdgeRec connection check failed: {0}", ex.Message);
+                    Toolbox.Log.Trace("EdgeRec Axis connection check failed: {0}", ex.Message);
                     ok = false;
                 }
 

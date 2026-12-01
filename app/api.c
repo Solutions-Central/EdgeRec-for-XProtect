@@ -17,7 +17,7 @@
 /* Bound to loopback only: every request must come through the camera's reverse proxy,
  * which enforces the access level declared in manifest.json. */
 #define API_LISTEN    "127.0.0.1:2101"
-#define API_PREFIX    "/local/edgerec/api"
+#define API_PREFIX    "/local/edgerec_axis/api"
 #define LIVE_WAIT_MS  2000
 #define MAX_LIST      50000u
 #define DEFAULT_GAP_US (1500 * 1000)
@@ -73,7 +73,7 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     video_stats(&vs);
     segstore_stats(TRACK_VIDEO, &ss);
     GString* j = g_string_new(NULL);
-    g_string_append_printf(j, "{\"version\":\"%s\",\"now_us\":%" G_GINT64_FORMAT ",", EDGEREC_VERSION, g_get_real_time());
+    g_string_append_printf(j, "{\"version\":\"%s\",\"now_us\":%" G_GINT64_FORMAT ",", EDGEREC_AXIS_VERSION, g_get_real_time());
     g_string_append_printf(j,
                            "\"video\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
                            "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT ","

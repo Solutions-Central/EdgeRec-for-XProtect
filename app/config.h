@@ -1,6 +1,6 @@
 /* Stream (recording) settings: defaults, validation, persistence and JSON. */
-#ifndef EDGEREC_CONFIG_H
-#define EDGEREC_CONFIG_H
+#ifndef EDGEREC_AXIS_CONFIG_H
+#define EDGEREC_AXIS_CONFIG_H
 
 #include <glib.h>
 

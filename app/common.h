@@ -1,10 +1,10 @@
-/* Shared definitions for edgerec. */
-#ifndef EDGEREC_COMMON_H
-#define EDGEREC_COMMON_H
+/* Shared definitions for EdgeRec Axis. */
+#ifndef EDGEREC_AXIS_COMMON_H
+#define EDGEREC_AXIS_COMMON_H
 
 #include <glib.h>
 
-#define EDGEREC_VERSION "0.5.3"
+#define EDGEREC_AXIS_VERSION "0.6.0"
 
 /* On-disk segment format, all integers little-endian. See docs/FORMAT.md.
  *
@@ -36,7 +36,7 @@
 #define ERS_CODEC_H265            2u
 #define ERS_CODEC_AXIS_SCENE_JSON 16u /* com.axis.analytics_scene_description.v0.beta */
 #define ERS_CODEC_AXIS_TRACK_JSON 17u /* com.axis.consolidated_track.v1.beta */
-#define ERS_CODEC_ACTIVITY_JSON   18u /* edgerec activity periods: {"start":us,"end":us,"kinds":n} */
+#define ERS_CODEC_ACTIVITY_JSON   18u /* EdgeRec Axis activity periods: {"start":us,"end":us,"kinds":n} */
 
 /* Tracks recorded side by side; each has its own directory and index. */
 enum { TRACK_VIDEO = 0, TRACK_SCENE = 1, TRACK_OBJTRACK = 2, TRACK_ACTIVITY = 3, TRACK_COUNT = 4 };

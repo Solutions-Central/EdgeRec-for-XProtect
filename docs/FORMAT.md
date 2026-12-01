@@ -44,7 +44,7 @@ Every video segment starts with a keyframe. Every metadata record has the keyfra
 ## HTTP API
 
 Served through the camera's web server with the camera's own authentication (admin):
-`http(s)://<camera>/local/edgerec/api/<endpoint>`. All endpoints take `track=video|scene|objtrack`
+`http(s)://<camera>/local/edgerec_axis/api/<endpoint>`. All endpoints take `track=video|scene|objtrack`
 (default `video`).
 
 | Endpoint | Parameters | Returns |

@@ -1,24 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- MIP Driver Framework driver: the camera is the recorder. Deploy EdgerecDriver.def, EdgerecDriver.dll,
-       Edgerec.Client.dll and XpMetadata.Core.dll to %ProgramFiles%\Milestone\MIPDrivers\Edgerec\ on the recording server.
+  <!-- MIP Driver Framework driver: the camera is the recorder. Deploy EdgeRecAxisDriver.def, EdgeRecAxisDriver.dll,
+       EdgeRecAxis.Client.dll and XpMetadata.Core.dll to %ProgramFiles%\Milestone\MIPDrivers\EdgeRecAxis\ on the recording server.
        The Milestone assemblies come from the recording server itself, so they are not copied to the output. -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
-    <AssemblyName>EdgerecDriver</AssemblyName>
-    <RootNamespace>EdgerecDriver</RootNamespace>
+    <AssemblyName>EdgeRecAxisDriver</AssemblyName>
+    <RootNamespace>EdgeRecAxisDriver</RootNamespace>
     <Nullable>disable</Nullable>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="MilestoneSystems.VideoOS.Platform.DriverFramework" Version="26.1.2" ExcludeAssets="runtime" />
-    <ProjectReference Include="..\Edgerec.Client\Edgerec.Client.csproj" />
+    <ProjectReference Include="..\EdgeRecAxis.Client\EdgeRecAxis.Client.csproj" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
-    <None Update="EdgerecDriver.def" CopyToOutputDirectory="PreserveNewest" />
+    <None Update="EdgeRecAxisDriver.def" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

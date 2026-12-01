@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Plays an edgerec camera through the XProtect Recording Server (MIP SDK), the way a client does, and reports
+  <!-- Plays an EdgeRec Axis camera through the XProtect Recording Server (MIP SDK), the way a client does, and reports
        frame gaps and timing. Runs on the XProtect server as a Windows user with access to the camera. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
@@ -14,7 +14,7 @@
     <PackageReference Include="MilestoneSystems.VideoOS.Platform.SDK" Version="26.1.3" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="Microsoft.CSharp" />
-    <Compile Include="..\EdgerecSetup\EdgerecProfile.cs" Link="EdgerecProfile.cs" />
+    <Compile Include="..\EdgeRecAxisSetup\EdgeRecAxisProfile.cs" Link="EdgeRecAxisProfile.cs" />
   </ItemGroup>
 
 </Project>

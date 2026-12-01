@@ -1,4 +1,4 @@
-/* edgerec: records video and analytics metadata to the camera's SD card and serves it over HTTP. */
+/* EdgeRec Axis: records video and analytics metadata to the camera's SD card and serves it over HTTP. */
 #include <axsdk/axstorage.h>
 #include <glib-unix.h>
 #include <glib.h>
@@ -168,8 +168,8 @@ static void storage_watch(void) {
 }
 
 int main(void) {
-    openlog("edgerec", LOG_PID, LOG_USER);
-    syslog(LOG_INFO, "EdgeRec Axis %s starting", EDGEREC_VERSION);
+    openlog("edgerec_axis", LOG_PID, LOG_USER);
+    syslog(LOG_INFO, "EdgeRec Axis %s starting", EDGEREC_AXIS_VERSION);
     loop = g_main_loop_new(NULL, FALSE);
     g_unix_signal_add(SIGTERM, on_signal, NULL);
     g_unix_signal_add(SIGINT, on_signal, NULL);

@@ -1,5 +1,5 @@
 param([string]$File, [switch]$Live)
-# Validates an edgerec segment file (or a captured live stream) and summarizes it.
+# Validates an EdgeRec Axis segment file (or a captured live stream) and summarizes it.
 $b = [System.IO.File]::ReadAllBytes($File)
 if ($b.Length -lt 32) { "too short: $($b.Length) bytes"; return }
 $magic = [System.Text.Encoding]::ASCII.GetString($b, 0, 4)

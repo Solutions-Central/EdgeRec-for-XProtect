@@ -1,11 +1,11 @@
 using System.Collections.Generic;
-using Edgerec.Client;
+using EdgeRecAxis.Client;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
     /// <summary>
     /// The recording stream and recording-mode settings XProtect shows on the camera's "Edge recording" stream.
-    /// ImageSetting.Param holds the edgerec config name. Changes are sent to edgerec, which applies and saves them.
+    /// ImageSetting.Param holds the EdgeRec Axis config name. Changes are sent to EdgeRec Axis, which applies and saves them.
     /// </summary>
     internal static class StreamSettings
     {

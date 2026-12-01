@@ -1,6 +1,6 @@
 /* Analytics metadata: subscribes to Axis scene metadata over the message broker and records it raw. */
-#ifndef EDGEREC_META_H
-#define EDGEREC_META_H
+#ifndef EDGEREC_AXIS_META_H
+#define EDGEREC_AXIS_META_H
 
 #include <glib.h>
 

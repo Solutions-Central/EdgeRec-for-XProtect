@@ -1,11 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Talks to the edgerec ACAP: HTTP API, segment and live-stream parsing, playback navigation.
+  <!-- Talks to the EdgeRec Axis ACAP: HTTP API, segment and live-stream parsing, playback navigation.
        No Milestone dependency, so it can be tested against a camera from any OS. -->
   <PropertyGroup>
     <TargetFramework>netstandard2.0</TargetFramework>
     <Nullable>enable</Nullable>
-    <RootNamespace>Edgerec.Client</RootNamespace>
+    <RootNamespace>EdgeRecAxis.Client</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>

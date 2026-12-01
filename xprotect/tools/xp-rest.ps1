@@ -1,7 +1,7 @@
 param(
   [string]$Action = 'drivers',     # drivers | hardware | camera | add
   [string]$Address = '',           # for add: camera address, e.g. http://10.0.2.11/
-  [string]$Name = 'edgerec'        # for add: hardware name
+  [string]$Name = 'EdgeRec Axis'        # for add: hardware name
 )
 # Runs ON the management server. Uses XProtect's documented REST API (API Gateway) with a Windows-credentials token.
 # For 'add', the camera login is read from stdin as user:password (never printed).
@@ -28,7 +28,7 @@ switch ($Action) {
   'drivers' {
     $drivers = (Api GET "recordingServers/$($rs.id)/hardwareDrivers").array
     "drivers: $($drivers.Count)"
-    $drivers | Where-Object { $_.displayName -match 'edgerec|MIP' -or $_.driverType -match 'MIP' } |
+    $drivers | Where-Object { $_.displayName -match 'EdgeRec Axis|MIP' -or $_.driverType -match 'MIP' } |
       ForEach-Object { "  {0} | number {1} | group {2} | id {3}" -f $_.displayName, $_.number, $_.groupName, $_.id }
   }
   'hardware' {
@@ -46,15 +46,15 @@ switch ($Action) {
     Api GET $Address | ConvertTo-Json -Depth 8
   }
   'ondemand' {
-    # Live feed on demand for every edgerec camera (no arguments). XProtect does this natively: the camera's feed stays
+    # Live feed on demand for every EdgeRec Axis camera (no arguments). XProtect does this natively: the camera's feed stays
     # enabled (Default Start Feed Rule) and its stream's live mode is "When needed", so the recording server opens the
     # stream only while a client watches live (nothing else needs it: recording is off and server motion detection is
     # off). A rule that starts the feed on "Live Client Feed Requested" does NOT work: the client's request is turned
     # away before the feed starts and the stream is never opened (seen 2026-11-30).
-    $edgerecDriver = '7c3f0b9e-4a21-4d6b-9e57-2f8a1c6d0e41'
+    $edgeRecAxisDriver = '7c3f0b9e-4a21-4d6b-9e57-2f8a1c6d0e41'
     $defaultRule = 'e34e9353-e6f5-43ff-8e8f-d4a558159b2b'
     foreach ($hw in @((Api GET 'hardware?disabled').array)) {
-      if ($hw.hardwareDriverPath.id -ne $edgerecDriver) { continue }
+      if ($hw.hardwareDriverPath.id -ne $edgeRecAxisDriver) { continue }
       foreach ($c in @((Api GET "hardware/$($hw.id)/cameras?disabled").array)) {
         if (-not $c) { continue }
         foreach ($st in @((Api GET "cameras/$($c.id)/streams").array[0].stream)) {
@@ -83,7 +83,7 @@ switch ($Action) {
     "deleted $Address"
   }
   'setup' {
-    # Address = hardware id. Enables it and sets the edgerec layout: video stays on the camera (edge playback,
+    # Address = hardware id. Enables it and sets the EdgeRec Axis layout: video stays on the camera (edge playback,
     # no recording on the recording server); metadata is also recorded centrally for metadata search.
     Api PATCH "hardware/$Address" @{ enabled = $true } | Out-Null
     # Lists leave out disabled devices unless asked with ?disabled, and newly added devices start disabled.
@@ -161,8 +161,8 @@ switch ($Action) {
   'add' {
     $login = [Console]::In.ReadLine() -replace '^[^\x21-\x7E]+', ''   # drop a byte-order mark in whatever form it was decoded
     $user, $pass = $login.Split(':', 2)
-    $driver = (Api GET "recordingServers/$($rs.id)/hardwareDrivers").array | Where-Object { $_.displayName -match 'edgerec' } | Select-Object -First 1
-    if (-not $driver) { throw 'edgerec driver not registered on this recording server' }
+    $driver = (Api GET "recordingServers/$($rs.id)/hardwareDrivers").array | Where-Object { $_.displayName -match 'EdgeRec Axis' } | Select-Object -First 1
+    if (-not $driver) { throw 'EdgeRec Axis driver not registered on this recording server' }
     $body = @{ hardwareAddress = $Address; hardwareDriverPath = @{ type = 'hardwareDrivers'; id = $driver.id }; userName = $user; password = $pass; hardwareName = $Name }
     $task = Api POST "recordingServers/$($rs.id)?task=AddHardware" $body
     $taskId = $task.result.path.id

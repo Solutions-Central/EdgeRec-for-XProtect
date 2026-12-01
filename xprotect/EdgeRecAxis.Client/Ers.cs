@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace Edgerec.Client
+namespace EdgeRecAxis.Client
 {
     public enum EdgeTrack
     {
@@ -78,7 +78,7 @@ namespace Edgerec.Client
         {
             if (b.Length - offset < Size || b[offset] != 'E' || b[offset + 1] != 'R' || b[offset + 2] != 'S' || b[offset + 3] != '1'
                 || BitConverter.ToUInt32(b, offset + 4) != Size)
-                throw new FormatException("not an EdgeRec segment header");
+                throw new FormatException("not an EdgeRec Axis segment header");
             return new ErsHeader
             {
                 Codec = BitConverter.ToUInt32(b, offset + 8),

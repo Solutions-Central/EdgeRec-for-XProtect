@@ -8,22 +8,22 @@ using VideoOS.Platform.DriverFramework.Exceptions;
 using VideoOS.Platform.DriverFramework.Managers;
 using VideoOS.Platform.DriverFramework.Utilities;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
     /// <summary>One camera device (the edge-recorded H.264 stream) and one metadata device (Axis analytics as ONVIF).</summary>
-    public class EdgerecConfigurationManager : ConfigurationManager
+    public class EdgeRecAxisConfigurationManager : ConfigurationManager
     {
-        public EdgerecConfigurationManager(EdgerecContainer container)
+        public EdgeRecAxisConfigurationManager(EdgeRecAxisContainer container)
             : base(container)
         {
         }
 
-        private new EdgerecContainer Container => (EdgerecContainer)base.Container;
+        private new EdgeRecAxisContainer Container => (EdgeRecAxisContainer)base.Container;
 
         protected override ProductInformation FetchProductInformation()
         {
-            EdgerecConnectionManager connection = Container.ConnectionManager;
-            if (!connection.IsConnected || connection.Device == null) throw new ConnectionLostException("not connected to EdgeRec");
+            EdgeRecAxisConnectionManager connection = Container.ConnectionManager;
+            if (!connection.IsConnected || connection.Device == null) throw new ConnectionLostException("not connected to EdgeRec Axis");
             ProductDefinition product = Container.Definition.DriverInfo.SupportedProducts.First();
             return new ProductInformation
             {
@@ -63,7 +63,7 @@ namespace EdgerecDriver
                 }
                 catch (Exception ex)
                 {
-                    Toolbox.Log.LogError(nameof(EdgerecConfigurationManager),
+                    Toolbox.Log.LogError(nameof(EdgeRecAxisConfigurationManager),
                         "camera image settings unknown, XProtect starts from Axis defaults: {0}", ex.Message);
                 }
             }
@@ -82,7 +82,7 @@ namespace EdgerecDriver
                         {
                             DisplayName = "Edge recording",
                             ReferenceId = Ids.VideoStream.ToString(),
-                            // Starts from what edgerec runs with, so adding the camera changes nothing on it.
+                            // Starts from what EdgeRec Axis runs with, so adding the camera changes nothing on it.
                             Settings = ImageSettings.InitialValues(
                                 StreamSettings.For(Container.ConnectionManager.StreamConfig), Container.ConnectionManager.StreamConfig?.Values),
                             RemotePlaybackSupport = true,

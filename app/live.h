@@ -1,6 +1,6 @@
 /* Live ring: the most recent records of a track, shared with live-stream clients. Thread-safe. */
-#ifndef EDGEREC_LIVE_H
-#define EDGEREC_LIVE_H
+#ifndef EDGEREC_AXIS_LIVE_H
+#define EDGEREC_AXIS_LIVE_H
 
 #include <glib.h>
 

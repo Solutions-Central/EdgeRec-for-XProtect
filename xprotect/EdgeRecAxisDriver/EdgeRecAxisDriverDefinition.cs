@@ -6,7 +6,7 @@ using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Data.Settings;
 using VideoOS.Platform.DriverFramework.Definitions;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
     internal static class Ids
     {
@@ -25,13 +25,13 @@ namespace EdgerecDriver
     }
 
     /// <summary>Entry point the recording server's driver framework looks for.</summary>
-    public class EdgerecDriverDefinition : DriverDefinition
+    public class EdgeRecAxisDriverDefinition : DriverDefinition
     {
         public const string Version = "0.1.0";
 
         protected override Container CreateContainer(Uri uri, string userName, SecureString password, ICollection<HardwareSetting> hardwareSettings)
         {
-            return new EdgerecContainer(this);
+            return new EdgeRecAxisContainer(this);
         }
 
         protected override DriverInfo CreateDriverInfo()
@@ -42,17 +42,17 @@ namespace EdgerecDriver
         }
     }
 
-    public class EdgerecContainer : Container
+    public class EdgeRecAxisContainer : Container
     {
-        public EdgerecContainer(DriverDefinition definition)
+        public EdgeRecAxisContainer(DriverDefinition definition)
             : base(definition)
         {
-            base.ConnectionManager = new EdgerecConnectionManager(this);
-            base.ConfigurationManager = new EdgerecConfigurationManager(this);
-            base.StreamManager = new EdgerecStreamManager(this);
-            base.PlaybackManager = new EdgerecPlaybackManager(this);
+            base.ConnectionManager = new EdgeRecAxisConnectionManager(this);
+            base.ConfigurationManager = new EdgeRecAxisConfigurationManager(this);
+            base.StreamManager = new EdgeRecAxisStreamManager(this);
+            base.PlaybackManager = new EdgeRecAxisPlaybackManager(this);
         }
 
-        public new EdgerecConnectionManager ConnectionManager => (EdgerecConnectionManager)base.ConnectionManager;
+        public new EdgeRecAxisConnectionManager ConnectionManager => (EdgeRecAxisConnectionManager)base.ConnectionManager;
     }
 }

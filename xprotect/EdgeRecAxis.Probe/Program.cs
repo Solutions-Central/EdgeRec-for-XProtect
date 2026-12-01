@@ -5,11 +5,11 @@ using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
-using Edgerec.Client;
+using EdgeRecAxis.Client;
 using XpMetadata.Reading;
 using XpMetadata.Translation;
 
-namespace Edgerec.Probe
+namespace EdgeRecAxis.Probe
 {
     internal static class Program
     {
@@ -19,7 +19,7 @@ namespace Edgerec.Probe
         {
             if (args.Length < 1)
             {
-                Console.Error.WriteLine("usage: Edgerec.Probe <camera-ip>   (login as user:password on stdin)");
+                Console.Error.WriteLine("usage: EdgeRecAxis.Probe <camera-ip>   (login as user:password on stdin)");
                 return 2;
             }
 
@@ -35,7 +35,7 @@ namespace Edgerec.Probe
 
             int colon = login.IndexOf(':');
             var credential = new NetworkCredential(login.Substring(0, colon), login.Substring(colon + 1));
-            using var client = new EdgerecClient(new Uri("http://" + args[0] + "/"), credential);
+            using var client = new EdgeRecAxisClient(new Uri("http://" + args[0] + "/"), credential);
 
             int latencyArg = Array.IndexOf(args, "--latency");
             if (latencyArg >= 0)
@@ -66,7 +66,7 @@ namespace Edgerec.Probe
             Section("status");
             EdgeStatus status = client.GetStatus();
             EdgeDevice device = client.GetDevice();
-            Console.WriteLine($"EdgeRec {status.Version}, {status.Width}x{status.Height} @ {status.Fps} fps, storage open {status.StorageOpen}");
+            Console.WriteLine($"EdgeRec Axis {status.Version}, {status.Width}x{status.Height} @ {status.Fps} fps, storage open {status.StorageOpen}");
             Console.WriteLine($"{device.ProductName} ({device.ProductNumber}), serial {device.SerialNumber}, AXIS OS {device.FirmwareVersion}");
             Console.WriteLine($"camera clock - local clock: {(status.NowMicros - EdgeTime.ToMicros(DateTime.UtcNow)) / 1000} ms");
 
@@ -92,7 +92,7 @@ namespace Edgerec.Probe
             return _failures == 0 ? 0 : 1;
         }
 
-        private static void Navigation(EdgerecClient client)
+        private static void Navigation(EdgeRecAxisClient client)
         {
             var nav = new RecordingNavigator(client, EdgeTrack.Video);
             var sw = Stopwatch.StartNew();
@@ -145,7 +145,7 @@ namespace Edgerec.Probe
         /// <summary>Set by "--dump file": the live video records are also written there as an Annex-B elementary stream.</summary>
         private static string? _dumpPath;
 
-        private static void LiveVideo(EdgerecClient client)
+        private static void LiveVideo(EdgeRecAxisClient client)
         {
             using LiveStream live = client.OpenLive(EdgeTrack.Video);
             using System.IO.FileStream? dump = _dumpPath == null ? null : System.IO.File.Create(_dumpPath);
@@ -180,7 +180,7 @@ namespace Edgerec.Probe
             Check(frames >= live.Header.Fps * 2, $"at least {live.Header.Fps * 2 / 3:F0} fps arrived");
         }
 
-        private static void Metadata(EdgerecClient client)
+        private static void Metadata(EdgeRecAxisClient client)
         {
             var nav = new RecordingNavigator(client, EdgeTrack.Scene);
             Gop? last = nav.Last();
@@ -210,10 +210,10 @@ namespace Edgerec.Probe
         }
 
         /// <summary>
-        /// Records the camera's own ONVIF metadata (RTSP, as XProtect's Axis driver gets it) and edgerec's scene JSON
+        /// Records the camera's own ONVIF metadata (RTSP, as XProtect's Axis driver gets it) and EdgeRec Axis's scene JSON
         /// side by side, then prints the same objects in both forms so the coordinate conventions can be compared.
         /// </summary>
-        private static void OnvifCompare(EdgerecClient client, string ip, NetworkCredential credential, int seconds)
+        private static void OnvifCompare(EdgeRecAxisClient client, string ip, NetworkCredential credential, int seconds)
         {
             var onvif = new List<string>();
             var json = new List<(long Micros, string Doc)>();
@@ -289,7 +289,7 @@ namespace Edgerec.Probe
         /// Watches the live video and scene metadata together. For each second prints how far behind capture each one
         /// arrives (median and worst), the longest gap between video frames, and whether the camera was recording.
         /// </summary>
-        private static void Latency(EdgerecClient client, int seconds)
+        private static void Latency(EdgeRecAxisClient client, int seconds)
         {
             EdgeStatus first = client.GetStatus();
             long offset = 0; // camera clock - local clock, from the smallest round trip of a few tries
@@ -306,7 +306,7 @@ namespace Edgerec.Probe
                 }
             }
 
-            Console.WriteLine($"EdgeRec {first.Version}; camera clock - local = {offset / 1000} ms (+/- {best / 2000} ms)");
+            Console.WriteLine($"EdgeRec Axis {first.Version}; camera clock - local = {offset / 1000} ms (+/- {best / 2000} ms)");
             var samples = new System.Collections.Concurrent.ConcurrentQueue<(EdgeTrack Track, long Arrival, long Ts, int Size, bool Key)>();
             var stop = new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(seconds + 2));
             void Reader(EdgeTrack track)
@@ -392,7 +392,7 @@ namespace Edgerec.Probe
         /// Plays recorded video the way the driver's playback manager does (move, then read a group and look up the
         /// next and previous ones) and reports how long each group takes to fetch against how long it plays.
         /// </summary>
-        private static void Playback(EdgerecClient client, int seconds, DateTime? at)
+        private static void Playback(EdgeRecAxisClient client, int seconds, DateTime? at)
         {
             var nav = new RecordingNavigator(client, EdgeTrack.Video);
             long start;

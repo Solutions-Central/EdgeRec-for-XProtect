@@ -1,6 +1,6 @@
 /* Video capture: one stream from VDO into the video track writer and live ring. */
-#ifndef EDGEREC_VIDEO_H
-#define EDGEREC_VIDEO_H
+#ifndef EDGEREC_AXIS_VIDEO_H
+#define EDGEREC_AXIS_VIDEO_H
 
 #include <glib.h>
 

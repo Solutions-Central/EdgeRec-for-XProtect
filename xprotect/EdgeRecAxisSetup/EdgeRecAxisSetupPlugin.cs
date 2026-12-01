@@ -9,17 +9,17 @@ using VideoOS.Platform.Background;
 using VideoOS.Platform.ConfigurationItems;
 using VideoOS.Platform.Messaging;
 
-namespace Edgerec.Setup
+namespace EdgeRecAxis.Setup
 {
     /// <summary>
-    /// Event Server plug-in: gives every camera and metadata device on the EdgeRec Axis driver the EdgeRec settings
-    /// (see <see cref="EdgerecProfile"/>) once, when it first appears, so a camera works the EdgeRec way as soon as
+    /// Event Server plug-in: gives every camera and metadata device on the EdgeRec Axis driver the EdgeRec Axis settings
+    /// (see <see cref="EdgeRecAxisProfile"/>) once, when it first appears, so a camera works the EdgeRec Axis way as soon as
     /// it is added. Each device is set up only once; later changes in Management Client are left alone.
     /// </summary>
-    public class EdgerecSetupDefinition : PluginDefinition
+    public class EdgeRecAxisSetupDefinition : PluginDefinition
     {
         private static readonly Guid PluginId = new Guid("059e9ce8-01d2-4703-a073-87408568345a");
-        private readonly List<BackgroundPlugin> _background = new List<BackgroundPlugin> { new EdgerecSetupBackgroundPlugin() };
+        private readonly List<BackgroundPlugin> _background = new List<BackgroundPlugin> { new EdgeRecAxisSetupBackgroundPlugin() };
 
         public override Guid Id => PluginId;
 
@@ -42,7 +42,7 @@ namespace Edgerec.Setup
         }
     }
 
-    public class EdgerecSetupBackgroundPlugin : BackgroundPlugin
+    public class EdgeRecAxisSetupBackgroundPlugin : BackgroundPlugin
     {
         private const string Where = "EdgeRecAxisSetup";
 
@@ -69,7 +69,7 @@ namespace Edgerec.Setup
 
         public override void Init()
         {
-            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Edgerec");
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "EdgeRecAxis");
             _applied = new AppliedDevices(Path.Combine(dir, "setup-applied.txt"));
             _receiver = EnvironmentManager.Instance.RegisterReceiver(
                 OnConfigurationChanged,
@@ -124,12 +124,12 @@ namespace Edgerec.Setup
             var site = new ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
             DateTime now = DateTime.UtcNow;
             bool pending = false;
-            foreach (Hardware hw in EdgerecProfile.EdgerecHardware(site))
+            foreach (Hardware hw in EdgeRecAxisProfile.EdgeRecAxisHardware(site))
             {
                 foreach (Camera camera in hw.CameraFolder.Cameras)
-                    pending |= Handle(camera.Id, camera.DisplayName, "camera", startup, now, dry => EdgerecProfile.ApplyCamera(camera, dry));
+                    pending |= Handle(camera.Id, camera.DisplayName, "camera", startup, now, dry => EdgeRecAxisProfile.ApplyCamera(camera, dry));
                 foreach (Metadata metadata in hw.MetadataFolder.Metadatas)
-                    pending |= Handle(metadata.Id, metadata.DisplayName, "metadata", startup, now, dry => EdgerecProfile.ApplyMetadata(metadata, dry));
+                    pending |= Handle(metadata.Id, metadata.DisplayName, "metadata", startup, now, dry => EdgeRecAxisProfile.ApplyMetadata(metadata, dry));
             }
 
             return pending;

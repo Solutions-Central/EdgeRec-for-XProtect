@@ -1,8 +1,8 @@
 /* Live alignment: holds live video back just long enough that the scene metadata for each frame reaches clients
  * before the frame does. XProtect Smart Client holds early metadata until its frame is shown, but draws late
  * metadata the moment it arrives, so without this the boxes trail the picture by the analytics' delay. */
-#ifndef EDGEREC_ALIGN_H
-#define EDGEREC_ALIGN_H
+#ifndef EDGEREC_AXIS_ALIGN_H
+#define EDGEREC_AXIS_ALIGN_H
 
 #include <glib.h>
 

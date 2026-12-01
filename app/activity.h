@@ -1,7 +1,7 @@
 /* Activity: periods when the scene analytics saw people and/or vehicles, kept on the card as a small track so the
  * XProtect timeline can show them without reading the scene metadata. */
-#ifndef EDGEREC_ACTIVITY_H
-#define EDGEREC_ACTIVITY_H
+#ifndef EDGEREC_AXIS_ACTIVITY_H
+#define EDGEREC_AXIS_ACTIVITY_H
 
 #include <glib.h>
 

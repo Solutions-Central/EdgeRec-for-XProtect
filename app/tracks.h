@@ -1,6 +1,6 @@
 /* The per-track writers and live rings. */
-#ifndef EDGEREC_TRACKS_H
-#define EDGEREC_TRACKS_H
+#ifndef EDGEREC_AXIS_TRACKS_H
+#define EDGEREC_AXIS_TRACKS_H
 
 #include <glib.h>
 

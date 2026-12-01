@@ -7,7 +7,7 @@ using System.Text;
 using VideoOS.Platform.DriverFramework.Data.Settings;
 using VideoOS.Platform.DriverFramework.Definitions;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
     /// <summary>One camera image setting: how XProtect shows it and which VAPIX parameter holds it.</summary>
     internal sealed class ImageSetting

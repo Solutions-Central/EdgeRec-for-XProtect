@@ -1,7 +1,7 @@
 /* Segment store: per-track index of recorded segments on the SD card, crash recovery and retention.
  * Layout: <root>/<track>/<YYYYMMDDHH UTC>/<start_us>_<end_us>.ers (in progress: <start_us>.part). */
-#ifndef EDGEREC_SEGSTORE_H
-#define EDGEREC_SEGSTORE_H
+#ifndef EDGEREC_AXIS_SEGSTORE_H
+#define EDGEREC_AXIS_SEGSTORE_H
 
 #include <glib.h>
 

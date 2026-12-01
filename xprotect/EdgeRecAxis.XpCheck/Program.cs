@@ -8,7 +8,7 @@ using VideoOS.Platform;
 using VideoOS.Platform.Data;
 using VideoOS.Platform.Live;
 
-namespace Edgerec.XpCheck
+namespace EdgeRecAxis.XpCheck
 {
     /// <summary>
     /// Usage (on the XProtect server, as a Windows user with rights to the camera):
@@ -35,7 +35,7 @@ namespace Edgerec.XpCheck
             VideoOS.Platform.SDK.Export.Environment.Initialize();
             var cc = new CredentialCache { { uri, "Negotiate", CredentialCache.DefaultNetworkCredentials } };
             VideoOS.Platform.SDK.Environment.AddServer(false, uri, cc, false);
-            VideoOS.Platform.SDK.Environment.Login(uri, new Guid("5d3c8e21-9b47-4f0a-8c6e-1a2b3c4d5e6f"), "Edgerec.XpCheck", "1.0", "edgerec", false);
+            VideoOS.Platform.SDK.Environment.Login(uri, new Guid("5d3c8e21-9b47-4f0a-8c6e-1a2b3c4d5e6f"), "EdgeRecAxis.XpCheck", "1.0", "EdgeRec Axis", false);
             if (!VideoOS.Platform.SDK.Environment.IsLoggedIn(uri))
             {
                 Console.Error.WriteLine("login failed");
@@ -187,30 +187,30 @@ namespace Edgerec.XpCheck
             return list;
         }
 
-        /// <summary>Shows (or with --apply makes) the changes the Edgerec setup plug-in makes to edgerec cameras.</summary>
+        /// <summary>Shows (or with --apply makes) the changes the EdgeRecAxis setup plug-in makes to EdgeRec Axis cameras.</summary>
         private static int EdgeSetup(bool apply)
         {
             var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
             int n = 0;
-            foreach (var hw in Edgerec.Setup.EdgerecProfile.EdgerecHardware(site))
+            foreach (var hw in EdgeRecAxis.Setup.EdgeRecAxisProfile.EdgeRecAxisHardware(site))
             {
                 n++;
                 Console.WriteLine($"hardware {hw.DisplayName} ({hw.Id}), enabled {hw.Enabled}, driver path {hw.HardwareDriverPath}");
                 string mode = apply ? "" : " (dry run)";
                 foreach (var c in hw.CameraFolder.Cameras)
                 {
-                    var changes = Edgerec.Setup.EdgerecProfile.ApplyCamera(c, !apply);
+                    var changes = EdgeRecAxis.Setup.EdgeRecAxisProfile.ApplyCamera(c, !apply);
                     Console.WriteLine($"  camera   {c.DisplayName} ({c.Id}): {(changes.Count == 0 ? "already set up" : string.Join(", ", changes) + mode)}");
                 }
 
                 foreach (var m in hw.MetadataFolder.Metadatas)
                 {
-                    var changes = Edgerec.Setup.EdgerecProfile.ApplyMetadata(m, !apply);
+                    var changes = EdgeRecAxis.Setup.EdgeRecAxisProfile.ApplyMetadata(m, !apply);
                     Console.WriteLine($"  metadata {m.DisplayName} ({m.Id}): {(changes.Count == 0 ? "already set up" : string.Join(", ", changes) + mode)}");
                 }
             }
 
-            Console.WriteLine($"{n} EdgeRec hardware");
+            Console.WriteLine($"{n} EdgeRec Axis hardware");
             return 0;
         }
 

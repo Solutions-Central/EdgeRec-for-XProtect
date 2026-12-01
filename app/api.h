@@ -1,6 +1,6 @@
-/* HTTP API on localhost, reached through the camera's authenticated reverse proxy at /local/edgerec/api/. */
-#ifndef EDGEREC_API_H
-#define EDGEREC_API_H
+/* HTTP API on localhost, reached through the camera's authenticated reverse proxy at /local/edgerec_axis/api/. */
+#ifndef EDGEREC_AXIS_API_H
+#define EDGEREC_AXIS_API_H
 
 #include <glib.h>
 

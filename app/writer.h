@@ -1,6 +1,6 @@
 /* Track writer: appends records to the current segment of one track and rotates segments. Thread-safe. */
-#ifndef EDGEREC_WRITER_H
-#define EDGEREC_WRITER_H
+#ifndef EDGEREC_AXIS_WRITER_H
+#define EDGEREC_AXIS_WRITER_H
 
 #include <glib.h>
 

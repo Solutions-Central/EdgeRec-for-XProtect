@@ -3,20 +3,20 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using Edgerec.Client;
+using EdgeRecAxis.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Managers;
 using VideoOS.Platform.DriverFramework.Utilities;
 using XpMetadata.Reading;
 using XpMetadata.Translation;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
     /// <summary>
     /// Plays recordings straight off the camera's SD card. The cursor is a group of pictures (keyframe + its frames);
     /// each read returns the whole group. For metadata each message is its own group.
     /// </summary>
-    public class EdgerecPlaybackManager : PlaybackManager
+    public class EdgeRecAxisPlaybackManager : PlaybackManager
     {
         private readonly object _lock = new object();
         private readonly Dictionary<Guid, Session> _sessions = new Dictionary<Guid, Session>();
@@ -24,15 +24,15 @@ namespace EdgerecDriver
 
         /// <summary>A file named "trace.on" next to the driver logs every playback call XProtect makes.</summary>
         private static readonly bool TraceOn =
-            File.Exists(Path.Combine(Path.GetDirectoryName(typeof(EdgerecPlaybackManager).Assembly.Location) ?? ".", "trace.on"));
+            File.Exists(Path.Combine(Path.GetDirectoryName(typeof(EdgeRecAxisPlaybackManager).Assembly.Location) ?? ".", "trace.on"));
 
-        public EdgerecPlaybackManager(EdgerecContainer container)
+        public EdgeRecAxisPlaybackManager(EdgeRecAxisContainer container)
             : base(container)
         {
             MaxParallelDevices = 4;
         }
 
-        private new EdgerecContainer Container => (EdgerecContainer)base.Container;
+        private new EdgeRecAxisContainer Container => (EdgeRecAxisContainer)base.Container;
 
         public override Guid Create(string deviceId)
         {
@@ -50,7 +50,7 @@ namespace EdgerecDriver
             Guid id = Guid.NewGuid();
             lock (_lock) _sessions[id] = session;
             if (TraceOn) Trace(id, "Create " + EdgeTracks.Name(track));
-            else Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "playback session {0} opened for {1} (not an error)", id, EdgeTracks.Name(track));
+            else Toolbox.Log.LogError(nameof(EdgeRecAxisPlaybackManager), "playback session {0} opened for {1} (not an error)", id, EdgeTracks.Name(track));
             return id;
         }
 
@@ -69,7 +69,7 @@ namespace EdgerecDriver
             lock (_lock)
             {
                 if (_sequenceTypesSeen.Add(sequenceType))
-                    Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "XProtect asked for {0} sequences (first time; not an error)", sequenceType);
+                    Toolbox.Log.LogError(nameof(EdgeRecAxisPlaybackManager), "XProtect asked for {0} sequences (first time; not an error)", sequenceType);
             }
 
             // Motion = when the camera's analytics saw people or vehicles (the server's own motion detection is off).
@@ -230,14 +230,14 @@ namespace EdgerecDriver
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "ReadData at {0}: {1}", EdgeTime.ToUtc(g.StartMicros).ToString("o"), ex.Message);
+                Toolbox.Log.LogError(nameof(EdgeRecAxisPlaybackManager), "ReadData at {0}: {1}", EdgeTime.ToUtc(g.StartMicros).ToString("o"), ex.Message);
                 throw;
             }
         }
 
         private static void Trace(Guid playbackId, string what)
         {
-            if (TraceOn) Toolbox.Log.LogError(nameof(EdgerecPlaybackManager), "trace " + playbackId.ToString().Substring(0, 8) + " " + what.Replace("{", "(").Replace("}", ")"));
+            if (TraceOn) Toolbox.Log.LogError(nameof(EdgeRecAxisPlaybackManager), "trace " + playbackId.ToString().Substring(0, 8) + " " + what.Replace("{", "(").Replace("}", ")"));
         }
 
         private static string T(long micros) => EdgeTime.ToUtc(micros).ToLocalTime().ToString("HH:mm:ss.fff");

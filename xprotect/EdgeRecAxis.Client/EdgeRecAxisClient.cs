@@ -7,7 +7,7 @@ using System.Net.Http;
 using System.Text;
 using XpMetadata.Reading;
 
-namespace Edgerec.Client
+namespace EdgeRecAxis.Client
 {
     public sealed class EdgeStatus
     {
@@ -38,7 +38,7 @@ namespace Edgerec.Client
         public string FirmwareVersion { get; set; } = string.Empty;
     }
 
-    /// <summary>edgerec's recording stream settings (API names, e.g. "codec" -> "h264") and what the camera offers.</summary>
+    /// <summary>EdgeRec Axis's recording stream settings (API names, e.g. "codec" -> "h264") and what the camera offers.</summary>
     public sealed class EdgeConfig
     {
         public Dictionary<string, string> Values { get; } = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -103,20 +103,20 @@ namespace Edgerec.Client
     }
 
     /// <summary>
-    /// Client for the edgerec ACAP's API, reached through the camera's web server (and its login) at /local/edgerec/api/.
+    /// Client for the EdgeRec Axis ACAP's API, reached through the camera's web server (and its login) at /local/edgerec_axis/api/.
     /// Synchronous on purpose: the XProtect driver framework calls drivers synchronously. Thread-safe.
     /// </summary>
-    public sealed class EdgerecClient : IDisposable
+    public sealed class EdgeRecAxisClient : IDisposable
     {
         private readonly HttpClient _http;
         private readonly HttpClient _liveHttp;
         private readonly Uri _root;
         private readonly Uri _api;
 
-        public EdgerecClient(Uri camera, NetworkCredential credential, TimeSpan? timeout = null)
+        public EdgeRecAxisClient(Uri camera, NetworkCredential credential, TimeSpan? timeout = null)
         {
             _root = new Uri(camera.GetLeftPart(UriPartial.Authority) + "/");
-            _api = new Uri(_root, "local/edgerec/api/");
+            _api = new Uri(_root, "local/edgerec_axis/api/");
             try
             {
                 // .NET Framework allows only 2 connections per host by default; live video, metadata and playback run in parallel.
@@ -176,7 +176,7 @@ namespace Edgerec.Client
             };
         }
 
-        /// <summary>The recording stream settings edgerec runs with.</summary>
+        /// <summary>The recording stream settings EdgeRec Axis runs with.</summary>
         public EdgeConfig GetConfig()
         {
             using HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_api, "config")));
@@ -184,8 +184,8 @@ namespace Edgerec.Client
         }
 
         /// <summary>
-        /// Changes recording stream settings (API names and values). edgerec applies them all or none, saves them on
-        /// the camera and reopens the stream only if something changed. Throws with edgerec's reason when refused.
+        /// Changes recording stream settings (API names and values). EdgeRec Axis applies them all or none, saves them on
+        /// the camera and reopens the stream only if something changed. Throws with EdgeRec Axis's reason when refused.
         /// </summary>
         public EdgeConfig SetConfig(IDictionary<string, string> values)
         {
@@ -193,7 +193,7 @@ namespace Edgerec.Client
             using HttpResponseMessage response = _http.PostAsync(new Uri(_api, "config"), content).ConfigureAwait(false).GetAwaiter().GetResult();
             string text = response.Content.ReadAsStringAsync().ConfigureAwait(false).GetAwaiter().GetResult();
             if (response.StatusCode == HttpStatusCode.BadRequest)
-                throw new EdgeHttpException(response.StatusCode, "EdgeRec refused the settings: " + text.Trim());
+                throw new EdgeHttpException(response.StatusCode, "EdgeRec Axis refused the settings: " + text.Trim());
             Check(response);
             return EdgeConfig.Parse(text);
         }

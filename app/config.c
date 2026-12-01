@@ -7,7 +7,7 @@
 #include <string.h>
 #include <syslog.h>
 
-#define CONFIG_DIR   "/usr/local/packages/edgerec/localdata"
+#define CONFIG_DIR   "/usr/local/packages/edgerec_axis/localdata"
 #define CONFIG_FILE  CONFIG_DIR "/stream.conf"
 #define CONFIG_GROUP "stream"
 

@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading;
-using Edgerec.Client;
+using EdgeRecAxis.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Exceptions;
 using VideoOS.Platform.DriverFramework.Managers;
@@ -12,16 +12,16 @@ using VideoOS.Platform.DriverFramework.Utilities;
 using XpMetadata.Reading;
 using XpMetadata.Translation;
 
-namespace EdgerecDriver
+namespace EdgeRecAxisDriver
 {
-    public class EdgerecStreamManager : SessionEnabledStreamManager
+    public class EdgeRecAxisStreamManager : SessionEnabledStreamManager
     {
-        public EdgerecStreamManager(EdgerecContainer container)
+        public EdgeRecAxisStreamManager(EdgeRecAxisContainer container)
             : base(container)
         {
         }
 
-        private new EdgerecContainer Container => (EdgerecContainer)base.Container;
+        private new EdgeRecAxisContainer Container => (EdgeRecAxisContainer)base.Container;
 
         public override StreamInformation GetStreamInformation(string deviceId, Guid streamId)
         {
@@ -34,16 +34,16 @@ namespace EdgerecDriver
         protected override BaseStreamSession CreateSession(string deviceId, Guid streamId, Guid sessionId)
         {
             var device = new Guid(deviceId);
-            EdgerecClient client = Container.ConnectionManager.Client;
+            EdgeRecAxisClient client = Container.ConnectionManager.Client;
             if (device == Ids.Camera) return new VideoLiveSession(client);
             if (device == Ids.Metadata) return new MetadataLiveSession(client);
-            Toolbox.Log.LogError(nameof(EdgerecStreamManager), "Unknown device id {0}", deviceId);
+            Toolbox.Log.LogError(nameof(EdgeRecAxisStreamManager), "Unknown device id {0}", deviceId);
             throw new MIPDriverException();
         }
     }
 
     /// <summary>
-    /// Reads one edgerec live stream on a background thread into a bounded queue that the recording server drains.
+    /// Reads one EdgeRec Axis live stream on a background thread into a bounded queue that the recording server drains.
     /// If the queue fills (the server is not reading), the oldest records are dropped.
     /// The camera ends a live stream when the video format changes (codec, resolution or frame rate), because a
     /// stream's header describes every record in it; the session then reconnects on its own and labels each record
@@ -53,7 +53,7 @@ namespace EdgerecDriver
     {
         private static readonly TimeSpan Silence = TimeSpan.FromSeconds(10);
         private readonly BlockingCollection<LiveRecord> _queue = new BlockingCollection<LiveRecord>(new ConcurrentQueue<LiveRecord>(), 300);
-        private readonly EdgerecClient _client;
+        private readonly EdgeRecAxisClient _client;
         private readonly EdgeTrack _track;
         private readonly object _streamLock = new object();
         private readonly string _name;
@@ -63,7 +63,7 @@ namespace EdgerecDriver
         private volatile string _error;
         private long _lastDataTicks;
 
-        protected LiveSession(EdgerecClient client, EdgeTrack track)
+        protected LiveSession(EdgeRecAxisClient client, EdgeTrack track)
         {
             _client = client;
             _track = track;
@@ -74,14 +74,14 @@ namespace EdgerecDriver
             }
             catch (Exception ex)
             {
-                Toolbox.Log.LogError(nameof(LiveSession), "cannot open EdgeRec live {0}: {1}", _name, ex.Message);
-                throw new ConnectionLostException("cannot open EdgeRec live " + _name + ": " + ex.Message);
+                Toolbox.Log.LogError(nameof(LiveSession), "cannot open EdgeRec Axis live {0}: {1}", _name, ex.Message);
+                throw new ConnectionLostException("cannot open EdgeRec Axis live " + _name + ": " + ex.Message);
             }
 
-            Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec live {0} opened (not an error)", _name);
+            Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec Axis live {0} opened (not an error)", _name);
 
             Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
-            new Thread(ReadLoop) { IsBackground = true, Name = "EdgeRec live " + _name }.Start();
+            new Thread(ReadLoop) { IsBackground = true, Name = "EdgeRec Axis live " + _name }.Start();
         }
 
         protected int Sequence { get; set; }
@@ -94,8 +94,8 @@ namespace EdgerecDriver
             if (_ended || DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastDataTicks) > Silence.Ticks)
             {
                 string reason = _error ?? (_ended ? "stream ended" : "no data for " + Silence.TotalSeconds + " s");
-                Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec live {0} lost: {1}", _name, reason);
-                throw new ConnectionLostException("EdgeRec live " + _name + ": " + reason);
+                Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec Axis live {0} lost: {1}", _name, reason);
+                throw new ConnectionLostException("EdgeRec Axis live " + _name + ": " + reason);
             }
 
             return false;
@@ -150,7 +150,7 @@ namespace EdgerecDriver
                     if (_stopping) break; // Close() may have run before the swap; finally disposes the new stream
                     Toolbox.Log.LogError(
                         nameof(LiveSession),
-                        "EdgeRec live {0} reconnected after the camera ended the stream; now {1} (not an error)",
+                        "EdgeRec Axis live {0} reconnected after the camera ended the stream; now {1} (not an error)",
                         _name,
                         Describe(stream.Header));
                 }
@@ -160,7 +160,7 @@ namespace EdgerecDriver
                 if (!_stopping)
                 {
                     _error = ex.Message;
-                    Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec live {0} read failed: {1}", _name, ex.Message);
+                    Toolbox.Log.LogError(nameof(LiveSession), "EdgeRec Axis live {0} read failed: {1}", _name, ex.Message);
                 }
             }
             finally
@@ -212,7 +212,7 @@ namespace EdgerecDriver
     {
         private long _lastKey = -1;
 
-        public VideoLiveSession(EdgerecClient client)
+        public VideoLiveSession(EdgeRecAxisClient client)
             : base(client, EdgeTrack.Video)
         {
         }
@@ -241,7 +241,7 @@ namespace EdgerecDriver
     {
         private readonly CameraTranslator _translator = new CameraTranslator(new AxisSceneJsonReader());
 
-        public MetadataLiveSession(EdgerecClient client)
+        public MetadataLiveSession(EdgeRecAxisClient client)
             : base(client, EdgeTrack.Scene)
         {
         }

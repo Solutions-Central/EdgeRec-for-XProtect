@@ -1,15 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Event Server plug-in that gives newly added EdgeRec Axis cameras their XProtect settings (see EdgerecProfile.cs).
-       Install: copy EdgerecSetup.dll and plugin.def to %ProgramFiles%\Milestone\MIPPlugins\EdgerecSetup\ on the
+  <!-- Event Server plug-in that gives newly added EdgeRec Axis cameras their XProtect settings (see EdgeRecAxisProfile.cs).
+       Install: copy EdgeRecAxisSetup.dll and plugin.def to %ProgramFiles%\Milestone\MIPPlugins\EdgeRecAxisSetup\ on the
        Event Server and restart the Event Server service. -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
     <PlatformTarget>x64</PlatformTarget>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>
-    <AssemblyName>EdgerecSetup</AssemblyName>
-    <RootNamespace>Edgerec.Setup</RootNamespace>
+    <AssemblyName>EdgeRecAxisSetup</AssemblyName>
+    <RootNamespace>EdgeRecAxis.Setup</RootNamespace>
   </PropertyGroup>
 
   <ItemGroup>
