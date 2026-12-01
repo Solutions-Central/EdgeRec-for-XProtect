@@ -56,6 +56,10 @@ namespace EdgeRecAxis.XpCheck
                         return Live(Find(Kind.Camera, args[1]), int.Parse(args[2]));
                     case "metalive":
                         return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
+                    case "updatehw":
+                        return UpdateHardware(args[1]);
+                    case "streamtask":
+                        return StreamTask(args[1]);
                     case "edgesetup":
                         return EdgeSetup(args.Length > 1 && args[1] == "--apply");
                     case "gapprobe":
@@ -185,6 +189,57 @@ namespace EdgeRecAxis.XpCheck
             }
 
             return list;
+        }
+
+        /// <summary>Management Client's "Update hardware" through the configuration API: reloads the device definitions
+        /// (streams, settings) from the driver. Follows the task until it ends.</summary>
+        private static int UpdateHardware(string hardwareId)
+        {
+            var hw = new VideoOS.Platform.ConfigurationItems.Hardware(EnvironmentManager.Instance.MasterSite.ServerId, "Hardware[" + hardwareId + "]");
+            Console.WriteLine($"hardware {hw.DisplayName}");
+            var task = hw.UpdateHardware();
+            Console.WriteLine($"task state {task.State}, path {task.Path}; keys: {string.Join(", ", task.GetPropertyKeys())}");
+            var sw = Stopwatch.StartNew();
+            while (task.State == VideoOS.Platform.ConfigurationItems.StateEnum.InProgress && sw.Elapsed < TimeSpan.FromMinutes(3))
+            {
+                Thread.Sleep(1000);
+                task.UpdateState();
+            }
+
+            Console.WriteLine($"after {sw.Elapsed.TotalSeconds:F0} s: state {task.State}, progress {task.Progress}, error {task.ErrorCode} '{task.ErrorText}'");
+            return task.State == VideoOS.Platform.ConfigurationItems.StateEnum.Success ? 0 : 1;
+        }
+
+        /// <summary>Shows the fields of the configuration API's AddStream task for a camera, without executing it.</summary>
+        private static int StreamTask(string cameraId)
+        {
+            var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
+            foreach (var hw in EdgeRecAxis.Setup.EdgeRecAxisProfile.EdgeRecAxisHardware(site))
+            {
+                foreach (var c in hw.CameraFolder.Cameras)
+                {
+                    if (!string.Equals(c.Id, cameraId, StringComparison.OrdinalIgnoreCase)) continue;
+                    foreach (var sd in c.StreamFolder.Streams)
+                    {
+                        Console.WriteLine("current stream usages:");
+                        foreach (var u in sd.StreamUsageChildItems)
+                            Console.WriteLine($"  {u.Name} ref={u.StreamReferenceId} live={u.LiveMode} default={u.LiveDefault} recordTo={u.RecordTo} refs=[{string.Join(", ", u.StreamReferenceIdValues.Select(kv => kv.Key + "=" + kv.Value))}]");
+                        var task = sd.AddStream();
+                        Console.WriteLine($"AddStream task: state {task.State}, error '{task.ErrorText}', path {task.Path}");
+                        foreach (string key in task.GetPropertyKeys())
+                        {
+                            var infos = task.GetValueTypeInfoList(key);
+                            string values = infos == null ? string.Empty : string.Join(", ", infos.Select(v => v.Name + "=" + v.Value));
+                            Console.WriteLine($"  {key} = '{task.GetProperty(key)}'  [{values}]");
+                        }
+
+                        Console.WriteLine("methods: " + string.Join(", ", task.Methods ?? new System.Collections.ObjectModel.Collection<string>()));
+                        Console.WriteLine("classes: " + (task.ClassCollection?.Count ?? 0) + ", child classes: " + (task.ChildItemClassCollection?.Count ?? 0));
+                    }
+                }
+            }
+
+            return 0;
         }
 
         /// <summary>Shows (or with --apply makes) the changes the EdgeRecAxis setup plug-in makes to EdgeRec Axis cameras.</summary>

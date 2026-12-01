@@ -25,6 +25,11 @@ namespace EdgeRecAxis.Client
 
         /// <summary>True while the recording policy is writing video to the card.</summary>
         public bool Recording { get; set; }
+
+        /// <summary>The live sub stream's size: of the running encoder, or what it opens with.</summary>
+        public int SubWidth { get; set; }
+
+        public int SubHeight { get; set; }
     }
 
     public sealed class EdgeDevice
@@ -147,6 +152,7 @@ namespace EdgeRecAxis.Client
             Dictionary<string, object?> root = GetJson("status");
             Dictionary<string, object?> video = MiniJson.GetObject(root, "video") ?? new Dictionary<string, object?>();
             Dictionary<string, object?> storage = MiniJson.GetObject(root, "storage") ?? new Dictionary<string, object?>();
+            Dictionary<string, object?> sub = MiniJson.GetObject(root, "sub") ?? new Dictionary<string, object?>();
             return new EdgeStatus
             {
                 Version = MiniJson.GetString(root, "version") ?? string.Empty,
@@ -156,6 +162,8 @@ namespace EdgeRecAxis.Client
                 Fps = MiniJson.GetNumber(video, "fps") ?? 0,
                 StorageOpen = MiniJson.GetBool(storage, "open") ?? false,
                 Recording = MiniJson.GetBool(video, "recording") ?? false,
+                SubWidth = (int)(MiniJson.GetNumber(sub, "width") ?? 0),
+                SubHeight = (int)(MiniJson.GetNumber(sub, "height") ?? 0),
             };
         }
 
@@ -288,9 +296,11 @@ namespace EdgeRecAxis.Client
             GetSegmentFile(Query("segment", track, ("at", atMicros)));
 
         /// <summary>Opens the live stream of a track. Blocking reads; dispose to stop.</summary>
-        public LiveStream OpenLive(EdgeTrack track)
+        /// <summary>A live stream of the track; sub = the smaller live-only video stream.</summary>
+        public LiveStream OpenLive(EdgeTrack track, bool sub = false)
         {
-            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_api, Query("live", track)));
+            string query = Query("live", track) + (sub ? "&stream=sub" : string.Empty);
+            var request = new HttpRequestMessage(HttpMethod.Get, new Uri(_api, query));
             HttpResponseMessage response = Send(() => _liveHttp.SendAsync(request, HttpCompletionOption.ResponseHeadersRead));
             try
             {

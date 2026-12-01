@@ -49,5 +49,35 @@ namespace EdgeRecAxisDriver
                     new[] { "auto", "off" }, new[] { "Auto", "Off" }),
             };
         }
+
+        /// <summary>
+        /// The live sub stream's settings ("Live (low resolution)" stream): never recorded, encoded only while someone
+        /// watches it. The resolution choices are the camera's sizes up to 2 MP; "auto" is the largest one in the
+        /// camera's native aspect ratio below 1 MP.
+        /// </summary>
+        public static IReadOnlyList<ImageSetting> ForSub(EdgeConfig cfg)
+        {
+            var values = new List<string> { "auto" };
+            var labels = new List<string> { "Auto (below 1 MP)" };
+            if (cfg != null)
+            {
+                foreach (string r in cfg.Resolutions)
+                {
+                    string[] wh = r.Split('x');
+                    if (wh.Length == 2 && int.TryParse(wh[0], out int w) && int.TryParse(wh[1], out int h) && (long)w * h <= 2_100_000)
+                    {
+                        values.Add(r);
+                        labels.Add(r);
+                    }
+                }
+            }
+
+            return new[]
+            {
+                ImageSettings.Enum("SubStreamCodec", "sub_codec", "Codec", "h264", new[] { "h264", "h265" }, new[] { "H.264", "H.265" }),
+                ImageSettings.Enum("SubStreamResolution", "sub_resolution", "Resolution", "auto", values.ToArray(), labels.ToArray()),
+                ImageSettings.Number("SubStreamFps", "sub_fps", "Frames per second", 15, 1, 30),
+            };
+        }
     }
 }

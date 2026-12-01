@@ -47,7 +47,9 @@ namespace EdgeRecAxisDriver
         protected override IDictionary<string, string> BuildHardwareSettings() => new Dictionary<string, string>();
 
         protected override ICollection<ISetupField> BuildFields() =>
-            ImageSettings.BuildFields(ImageSettings.All.Concat(StreamSettings.For(Container.ConnectionManager.StreamConfig)));
+            ImageSettings.BuildFields(ImageSettings.All
+                .Concat(StreamSettings.For(Container.ConnectionManager.StreamConfig))
+                .Concat(StreamSettings.ForSub(Container.ConnectionManager.StreamConfig)));
 
         protected override ICollection<EventDefinition> BuildHardwareEvents() => new List<EventDefinition>();
 
@@ -86,6 +88,15 @@ namespace EdgeRecAxisDriver
                             Settings = ImageSettings.InitialValues(
                                 StreamSettings.For(Container.ConnectionManager.StreamConfig), Container.ConnectionManager.StreamConfig?.Values),
                             RemotePlaybackSupport = true,
+                        },
+                        new StreamDefinition
+                        {
+                            // Smaller, live only: XProtect's adaptive streaming uses it for small views.
+                            DisplayName = "Live (low resolution)",
+                            ReferenceId = Ids.SubStream.ToString(),
+                            Settings = ImageSettings.InitialValues(
+                                StreamSettings.ForSub(Container.ConnectionManager.StreamConfig), Container.ConnectionManager.StreamConfig?.Values),
+                            RemotePlaybackSupport = false,
                         },
                     },
                 },

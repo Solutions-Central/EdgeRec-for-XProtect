@@ -23,9 +23,18 @@ namespace EdgeRecAxisDriver
 
         private new EdgeRecAxisContainer Container => (EdgeRecAxisContainer)base.Container;
 
+        /// <summary>Each stream's resolution; XProtect's adaptive streaming picks the live stream that fits a view best.</summary>
         public override StreamInformation GetStreamInformation(string deviceId, Guid streamId)
         {
             EdgeStatus s = Container.ConnectionManager.Status;
+            if (streamId == Ids.SubStream)
+            {
+                return new StreamInformation
+                {
+                    Resolution = new Size(s != null && s.SubWidth > 0 ? s.SubWidth : 1024, s != null && s.SubHeight > 0 ? s.SubHeight : 768),
+                };
+            }
+
             int w = s != null && s.Width > 0 ? s.Width : 1920;
             int h = s != null && s.Height > 0 ? s.Height : 1080;
             return new StreamInformation { Resolution = new Size(w, h) };
@@ -35,7 +44,7 @@ namespace EdgeRecAxisDriver
         {
             var device = new Guid(deviceId);
             EdgeRecAxisClient client = Container.ConnectionManager.Client;
-            if (device == Ids.Camera) return new VideoLiveSession(client);
+            if (device == Ids.Camera) return new VideoLiveSession(client, streamId == Ids.SubStream);
             if (device == Ids.Metadata) return new MetadataLiveSession(client);
             Toolbox.Log.LogError(nameof(EdgeRecAxisStreamManager), "Unknown device id {0}", deviceId);
             throw new MIPDriverException();
@@ -55,6 +64,7 @@ namespace EdgeRecAxisDriver
         private readonly BlockingCollection<LiveRecord> _queue = new BlockingCollection<LiveRecord>(new ConcurrentQueue<LiveRecord>(), 300);
         private readonly EdgeRecAxisClient _client;
         private readonly EdgeTrack _track;
+        private readonly bool _sub;
         private readonly object _streamLock = new object();
         private readonly string _name;
         private LiveStream _stream;
@@ -63,14 +73,15 @@ namespace EdgeRecAxisDriver
         private volatile string _error;
         private long _lastDataTicks;
 
-        protected LiveSession(EdgeRecAxisClient client, EdgeTrack track)
+        protected LiveSession(EdgeRecAxisClient client, EdgeTrack track, bool sub = false)
         {
             _client = client;
             _track = track;
-            _name = EdgeTracks.Name(track);
+            _sub = sub;
+            _name = EdgeTracks.Name(track) + (sub ? " (sub)" : string.Empty);
             try
             {
-                _stream = client.OpenLive(track);
+                _stream = client.OpenLive(track, sub);
             }
             catch (Exception ex)
             {
@@ -145,7 +156,7 @@ namespace EdgeRecAxisDriver
                     }
 
                     DisposeQuietly(stream);
-                    stream = _client.OpenLive(_track);
+                    stream = _client.OpenLive(_track, _sub);
                     lock (_streamLock) _stream = stream;
                     if (_stopping) break; // Close() may have run before the swap; finally disposes the new stream
                     Toolbox.Log.LogError(
@@ -212,8 +223,8 @@ namespace EdgeRecAxisDriver
     {
         private long _lastKey = -1;
 
-        public VideoLiveSession(EdgeRecAxisClient client)
-            : base(client, EdgeTrack.Video)
+        public VideoLiveSession(EdgeRecAxisClient client, bool sub)
+            : base(client, EdgeTrack.Video, sub)
         {
         }
 

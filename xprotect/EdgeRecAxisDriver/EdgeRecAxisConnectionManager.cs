@@ -126,11 +126,14 @@ namespace EdgeRecAxisDriver
             }
 
             IReadOnlyList<ImageSetting> streamDefs = StreamSettings.For(StreamConfig);
+            IReadOnlyList<ImageSetting> subDefs = StreamSettings.ForSub(StreamConfig);
             var stream = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (StreamSetting s in e.Settings.OfType<StreamSetting>())
             {
-                if (!string.Equals(s.DeviceId, camera, StringComparison.OrdinalIgnoreCase) || s.StreamId != Ids.VideoStream) continue;
-                ImageSetting def = streamDefs.FirstOrDefault(d => d.Key == s.Key);
+                if (!string.Equals(s.DeviceId, camera, StringComparison.OrdinalIgnoreCase)) continue;
+                IReadOnlyList<ImageSetting> defs = s.StreamId == Ids.VideoStream ? streamDefs : s.StreamId == Ids.SubStream ? subDefs : null;
+                if (defs == null) continue;
+                ImageSetting def = defs.FirstOrDefault(d => d.Key == s.Key);
                 string value = def?.Normalize(s.Value);
                 if (value != null) stream[def.Param] = value;
             }

@@ -31,6 +31,11 @@ typedef struct {
     guint compression;  /* Axis compression 0..100 */
     guint h264_profile; /* VdoH264Profile: 0 baseline, 1 main, 2 high */
     gboolean live_align; /* hold live video so scene metadata reaches clients first (see align.h) */
+    /* Live sub stream (substream.h): smaller, never recorded. */
+    gboolean sub_h265;
+    guint sub_width;  /* 0 = auto: the largest size in the native aspect ratio below 1 MP */
+    guint sub_height;
+    gdouble sub_fps;
 } VideoConfig;
 
 typedef struct {

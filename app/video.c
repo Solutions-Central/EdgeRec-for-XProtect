@@ -4,12 +4,14 @@
 #include <syslog.h>
 
 #include "common.h"
+#include "substream.h"
 #include "tracks.h"
 #include "vdo-channel.h"
 #include "vdo-error.h"
 #include "vdo-map.h"
 #include "vdo-stream.h"
 #include "vdo-types.h"
+#include "videoenc.h"
 
 static VdoStream* stream    = NULL; /* owned by the capture thread */
 static GThread* thread      = NULL;
@@ -66,6 +68,35 @@ static gboolean native_resolution(guint* width, guint* height) {
     return found;
 }
 
+gboolean video_resolution_below(guint64 max_pixels, guint* width, guint* height) {
+    GError* error  = NULL;
+    gboolean found = FALSE;
+    VdoChannel* ch = vdo_channel_get(1, &error);
+    if (!ch) {
+        g_clear_error(&error);
+        return FALSE;
+    }
+    VdoMap* filter = vdo_map_new();
+    vdo_map_set_string(filter, "aspect_ratio", "native");
+    vdo_map_set_string(filter, "select", "all");
+    VdoResolutionSet* set = vdo_channel_get_resolutions(ch, filter, &error);
+    guint64 best          = 0;
+    for (gsize i = 0; set && i < set->count; i++) {
+        guint64 px = (guint64)set->resolutions[i].width * set->resolutions[i].height;
+        if (px < max_pixels && px > best) {
+            best    = px;
+            *width  = set->resolutions[i].width;
+            *height = set->resolutions[i].height;
+            found   = TRUE;
+        }
+    }
+    g_clear_error(&error);
+    g_free(set);
+    g_object_unref(filter);
+    g_object_unref(ch);
+    return found;
+}
+
 gboolean video_native_resolution(guint* width, guint* height) {
     return native_resolution(width, height);
 }
@@ -88,7 +119,7 @@ void video_append_resolutions(GString* json) {
     g_string_append_c(json, ']');
 }
 
-static VdoStream* create_stream(const VideoConfig* cfg, gboolean with_rate_settings, GError** error) {
+VdoStream* video_create_stream(const VideoConfig* cfg, gboolean with_rate_settings, GError** error) {
     VdoMap* settings = vdo_map_new();
     vdo_map_set_uint32(settings, "format", cfg->h265 ? VDO_FORMAT_H265 : VDO_FORMAT_H264);
     guint width = cfg->width, height = cfg->height;
@@ -134,11 +165,19 @@ gboolean video_set_config(const VideoConfig* cfg) {
     memset(&a.rec, 0, sizeof a.rec);
     memset(&b.rec, 0, sizeof b.rec);
     a.live_align = b.live_align = FALSE;
+    /* Nor do the sub stream's settings; its own encoder reopens. */
+    gboolean sub_changed = a.sub_h265 != b.sub_h265 || a.sub_width != b.sub_width || a.sub_height != b.sub_height ||
+                           a.sub_fps < b.sub_fps || a.sub_fps > b.sub_fps;
+    a.sub_h265 = b.sub_h265 = FALSE;
+    a.sub_width = b.sub_width = a.sub_height = b.sub_height = 0;
+    a.sub_fps = b.sub_fps = 0.0;
     gboolean encoder_changed = memcmp(&a, &b, sizeof a) != 0;
     config                   = *cfg;
     g_mutex_unlock(&config_lock);
     if (encoder_changed)
         g_atomic_int_set(&want_reopen, 1);
+    if (sub_changed)
+        substream_settings_changed();
     return changed;
 }
 
@@ -222,7 +261,7 @@ static void record_frame(TrackWriter* writer, LiveRing* ring, const LiveFrame* f
 
 /* Copies a whole encoded frame. Streams are opened without "frame.chunks", so buffers are contiguous; a sparse
  * buffer (e.g. one chunk per H.265 tile) is still handled by taking every chunk until an empty one. */
-static LiveFrame* copy_frame(VdoBuffer* buffer) {
+LiveFrame* video_copy_frame(VdoBuffer* buffer, guint32 gen) {
     VdoFrame* frame   = vdo_buffer_get_frame(buffer);
     VdoFrameType type = vdo_frame_get_frame_type(frame);
     gboolean key      = type == VDO_FRAME_TYPE_H264_IDR || type == VDO_FRAME_TYPE_H264_I ||
@@ -232,7 +271,7 @@ static LiveFrame* copy_frame(VdoBuffer* buffer) {
         return NULL;
     guint64 utc_us = vdo_frame_get_utc_timestamp(frame);
     LiveFrame* f   = live_frame_new((gint64)utc_us, key ? ERS_FLAG_KEY : 0u, (guint32)size);
-    f->gen         = capture_gen;
+    f->gen         = gen;
 
     if (vdo_buffer_is_contiguous(buffer)) {
         gconstpointer data = vdo_buffer_get_data(buffer);
@@ -285,7 +324,7 @@ static gboolean open_stream(gboolean log_failure) {
     GError* error = NULL;
     VideoConfig config;
     video_get_config(&config);
-    VdoStream* s = create_stream(&config, TRUE, &error);
+    VdoStream* s = video_create_stream(&config, TRUE, &error);
     g_mutex_lock(&stats_lock);
     stats.settings_refused = s == NULL;
     g_mutex_unlock(&stats_lock);
@@ -295,7 +334,7 @@ static gboolean open_stream(gboolean log_failure) {
                    "Video stream with these settings refused (%s); trying camera defaults",
                    error ? error->message : "unknown error");
         g_clear_error(&error);
-        s = create_stream(&config, FALSE, &error);
+        s = video_create_stream(&config, FALSE, &error);
     }
     if (!s) {
         if (log_failure)
@@ -407,7 +446,7 @@ static gpointer capture_thread(gpointer data) {
             nap(500);
             continue;
         }
-        LiveFrame* f = copy_frame(buffer);
+        LiveFrame* f = video_copy_frame(buffer, capture_gen);
         if (!vdo_stream_buffer_unref(stream, &buffer, &error))
             g_clear_error(&error);
         if (!f)

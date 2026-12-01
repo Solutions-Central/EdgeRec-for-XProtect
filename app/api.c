@@ -11,6 +11,7 @@
 #include "common.h"
 #include "config.h"
 #include "segstore.h"
+#include "substream.h"
 #include "tracks.h"
 #include "video.h"
 
@@ -91,6 +92,18 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     gint64 meta_lag_us = 0, live_delay_us = 0;
     guint align_samples = 0;
     align_stats(&meta_lag_us, &live_delay_us, &align_samples);
+    SubStats sub;
+    substream_stats(&sub);
+    g_string_append_printf(j,
+                           "\"sub\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,\"active\":%s,\"clients\":%d,"
+                           "\"frames\":%" G_GUINT64_FORMAT "},",
+                           sub.codec == ERS_CODEC_H265 ? "h265" : "h264",
+                           sub.width,
+                           sub.height,
+                           sub.fps,
+                           sub.active ? "true" : "false",
+                           sub.clients,
+                           sub.frames);
     g_string_append_printf(j,
                            "\"live\":{\"metadata_delay_ms\":%" G_GINT64_FORMAT ",\"video_delay_ms\":%" G_GINT64_FORMAT
                            ",\"samples\":%u},",
@@ -353,26 +366,42 @@ static gboolean hold_frame(gint64 ts_us) {
     }
 }
 
-/* GET live?track= -> chunked stream: segment header (start 0), then records as they arrive.
- * Video starts at the newest keyframe. Idle streams get an empty heartbeat record every 2 s. */
+/* GET live?track=[&stream=sub] -> chunked stream: segment header (start 0), then records as they arrive.
+ * Video starts at the newest keyframe. Idle streams get an empty heartbeat record every 2 s. stream=sub (video only)
+ * is the smaller live-only stream (substream.h). */
 static int h_live(struct mg_connection* conn, void* cbdata) {
     (void)cbdata;
     const struct mg_request_info* ri = mg_get_request_info(conn);
     gint t                           = track_param(ri);
     if (t < 0)
         return send_error(conn, 400, "unknown track");
-    LiveRing* ring = track_ring((guint)t);
+    gboolean sub = FALSE;
+    char sbuf[8];
+    if (query_var(ri, "stream", sbuf, sizeof sbuf)) {
+        if (t != TRACK_VIDEO || g_ascii_strcasecmp(sbuf, "sub") != 0)
+            return send_error(conn, 400, "stream must be sub, with track=video");
+        sub = TRUE;
+    }
+    const gchar* name = sub ? "video (sub)" : track_name((guint)t);
+    LiveRing* ring    = sub ? substream_ring() : track_ring((guint)t);
     guint8 hb[ERS_HEADER_SIZE];
     guint32 gen = 0;
-    if (t == TRACK_VIDEO)
+    if (sub) {
+        substream_client_add(3000); /* starts the encoder; the header then describes its frames */
+        gen = substream_live_header(hb);
+    } else if (t == TRACK_VIDEO) {
         gen = video_live_header(hb);
-    else
+    } else {
         writer_header(track_writer((guint)t), 0, hb);
+    }
     mg_send_http_ok(conn, "application/octet-stream", -1);
-    if (mg_send_chunk(conn, (const char*)hb, ERS_HEADER_SIZE) <= 0)
+    if (mg_send_chunk(conn, (const char*)hb, ERS_HEADER_SIZE) <= 0) {
+        if (sub)
+            substream_client_remove();
         return 200;
+    }
     gint clients = g_atomic_int_add(&live_clients, 1) + 1;
-    syslog(LOG_INFO, "Live %s: client connected (%d live client(s))", track_name((guint)t), clients);
+    syslog(LOG_INFO, "Live %s: client connected (%d live client(s))", name, clients);
     guint64 sent_records = 0;
     gint64 started       = g_get_monotonic_time();
     guint64 seq          = live_ring_start_seq(ring);
@@ -382,7 +411,10 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
     gint64 key_deadline = started + KEYFRAME_WAIT_US;
     if (wait_key) {
         seq = live_ring_next_seq(ring);
-        video_force_keyframe();
+        if (sub)
+            substream_force_keyframe();
+        else
+            video_force_keyframe();
     }
     while (!g_atomic_int_get(&stopping)) {
         gboolean evicted = FALSE;
@@ -399,7 +431,7 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
                 continue; /* left over from the previous format */
             /* The encoder reopened with another codec, size or frame rate, so this stream's header no longer fits.
              * End the stream; the client reconnects and gets the new header. */
-            syslog(LOG_INFO, "Live %s: stream format changed; closing so the client reconnects", track_name((guint)t));
+            syslog(LOG_INFO, "Live %s: stream format changed; closing so the client reconnects", name);
             break;
         }
         if (f && wait_key && !(f->flags & ERS_FLAG_KEY)) {
@@ -431,10 +463,12 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
         sent_records++;
     }
     mg_send_chunk(conn, "", 0);
+    if (sub)
+        substream_client_remove();
     clients = g_atomic_int_add(&live_clients, -1) - 1;
     syslog(LOG_INFO,
            "Live %s: client left after %" G_GINT64_FORMAT " s, %" G_GUINT64_FORMAT " records (%d live client(s))",
-           track_name((guint)t),
+           name,
            (g_get_monotonic_time() - started) / G_USEC_PER_SEC,
            sent_records,
            clients);

@@ -49,11 +49,11 @@ Served through the camera's web server with the camera's own authentication (adm
 
 | Endpoint | Parameters | Returns |
 |----------|------------|---------|
-| `status` | | JSON: version, camera clock, video format and bitrate, `recording` (writing now), `write_dropped` (frames lost because the card fell 30 s behind), `live` (`metadata_delay_ms`: 90th percentile of how long after capture scene metadata arrives; `video_delay_ms`: how long after capture live video is sent), disk usage, per-track counts |
+| `status` | | JSON: version, camera clock, video format and bitrate, `sub` (the live sub stream: codec, size, fps, `active`, `clients`; while idle, the size it opens with), `recording` (writing now), `write_dropped` (frames lost because the card fell 30 s behind), `live` (`metadata_delay_ms`: 90th percentile of how long after capture scene metadata arrives; `video_delay_ms`: how long after capture live video is sent), disk usage, per-track counts |
 | `recordings` | `from`, `to` (µs, optional) | JSON `segments: [[start_us, end_us, bytes], ...]`, max 50 000 |
 | `ranges` | `from`, `to`, `gap_ms` (default 1500) | JSON `ranges: [[start_us, end_us], ...]`: continuous recorded spans |
 | `segment` | `start` (exact segment start) or `at` (any time) | the segment file |
-| `live` | | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); with `live_align` on, every frame after the first is sent `video_delay_ms` after capture; a heartbeat record every 2 s while idle. The header holds for the whole connection: when the encoder reopens with another codec, size or frame rate, the camera ends live video streams and clients reconnect to get the new header |
+| `live` | `stream=sub` (video only) | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); with `live_align` on, every frame after the first is sent `video_delay_ms` after capture; a heartbeat record every 2 s while idle. The header holds for the whole connection: when the encoder reopens with another codec, size or frame rate, the camera ends live video streams and clients reconnect to get the new header. `stream=sub` is the live sub stream: smaller, never recorded, encoded only while a client watches it (and 10 s after the last one leaves) |
 | `activity` | `from`, `to` (µs), `kinds` (`people`, `vehicles`, `both`), `gap_ms` | JSON `ranges: [[start_us, end_us, kinds], ...]`, including periods in the segment still being written and the period in progress |
 | `config` | GET | JSON: the recording stream settings below, plus `native`, `resolutions` (what the camera offers), `settings_refused` |
 | `config` | POST form fields | changes any of the settings below; all or none are applied, saved on the camera; the stream reopens only for encoder changes; 400 with the reason when refused |
@@ -78,6 +78,9 @@ Served through the camera's web server with the camera's own authentication (adm
 | `pre_buffer_s` | 0–30 | 3 |
 | `post_buffer_s` | 0–120 | 5 |
 | `live_align` | `auto`, `off` | `auto` |
+| `sub_codec` | `h264`, `h265` | `h264` |
+| `sub_resolution` | `auto` or `WxH` from `resolutions` | `auto`: the largest size in the native aspect ratio below 1 MP |
+| `sub_fps` | 1-60 | 15 |
 
 Except in `continuous` mode the camera's scene analytics drive recording: video is written from `pre_buffer_s`
 before the first detection (taken from the live buffer, starting at a keyframe) until `post_buffer_s` after the

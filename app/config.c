@@ -13,7 +13,8 @@
 
 const gchar* const config_keys[] = {"codec", "resolution", "fps", "zipstream", "gop_mode", "gop_length", "max_gop",
                                     "bitrate_control", "bitrate_kbps", "compression", "h264_profile",
-                                    "recording", "pre_buffer_s", "post_buffer_s", "live_align", NULL};
+                                    "recording", "pre_buffer_s", "post_buffer_s", "live_align",
+                                    "sub_codec", "sub_resolution", "sub_fps", NULL};
 
 /* "recording": index = TRIGGER_* mask when objects-only, 0 = continuous. */
 static const gchar* const recording_names[] = {"continuous", "people", "vehicles", "people_vehicles"};
@@ -41,6 +42,10 @@ void config_defaults(VideoConfig* cfg) {
     cfg->rec.pre_s        = 3;
     cfg->rec.post_s       = 5;
     cfg->live_align       = TRUE;
+    cfg->sub_h265         = FALSE; /* H.264: every client decodes it cheaply */
+    cfg->sub_width        = 0;     /* auto: below 1 MP in the native aspect ratio */
+    cfg->sub_height       = 0;
+    cfg->sub_fps          = 15.0;
 }
 
 static gboolean parse_uint(const gchar* value, guint min, guint max, guint* out) {
@@ -132,6 +137,29 @@ gboolean config_set(VideoConfig* cfg, const gchar* key, const gchar* value, GStr
     } else if (g_strcmp0(key, "post_buffer_s") == 0) {
         if (!parse_uint(value, 0, 120, &cfg->rec.post_s))
             goto bad;
+    } else if (g_strcmp0(key, "sub_codec") == 0) {
+        if (g_ascii_strcasecmp(value, "h264") == 0)
+            cfg->sub_h265 = FALSE;
+        else if (g_ascii_strcasecmp(value, "h265") == 0)
+            cfg->sub_h265 = TRUE;
+        else
+            goto bad;
+    } else if (g_strcmp0(key, "sub_resolution") == 0) {
+        guint w = 0, h = 0;
+        if (g_ascii_strcasecmp(value, "auto") == 0) {
+            cfg->sub_width = cfg->sub_height = 0;
+        } else if (sscanf(value, "%ux%u", &w, &h) == 2 && w >= 16 && h >= 16 && w <= 8192 && h <= 8192) {
+            cfg->sub_width  = w;
+            cfg->sub_height = h;
+        } else {
+            goto bad;
+        }
+    } else if (g_strcmp0(key, "sub_fps") == 0) {
+        gchar* end = NULL;
+        gdouble v  = g_ascii_strtod(value, &end);
+        if (end == value || *end != '\0' || v < 1.0 || v > 60.0)
+            goto bad;
+        cfg->sub_fps = v;
     } else if (g_strcmp0(key, "live_align") == 0) {
         if (g_ascii_strcasecmp(value, "auto") == 0)
             cfg->live_align = TRUE;
@@ -188,6 +216,16 @@ void config_append_json(GString* j, const VideoConfig* cfg) {
                            cfg->rec.pre_s,
                            cfg->rec.post_s);
     g_string_append_printf(j, ",\"live_align\":\"%s\"", cfg->live_align ? "auto" : "off");
+    gchar sub[32];
+    if (cfg->sub_width && cfg->sub_height)
+        g_snprintf(sub, sizeof sub, "%ux%u", cfg->sub_width, cfg->sub_height);
+    else
+        g_strlcpy(sub, "auto", sizeof sub);
+    g_string_append_printf(j,
+                           ",\"sub_codec\":\"%s\",\"sub_resolution\":\"%s\",\"sub_fps\":%g",
+                           cfg->sub_h265 ? "h265" : "h264",
+                           sub,
+                           cfg->sub_fps);
 }
 
 void config_load(VideoConfig* cfg) {

@@ -13,6 +13,7 @@
 #include "meta.h"
 #include "segstore.h"
 #include "tracks.h"
+#include "substream.h"
 #include "video.h"
 
 #define STORAGE_ID           "SD_DISK"
@@ -182,9 +183,11 @@ int main(void) {
         tracks_free();
         return EXIT_FAILURE;
     }
+    substream_start();
     meta_start();
     if (!api_start()) {
         meta_stop();
+        substream_stop();
         video_stop();
         tracks_free();
         return EXIT_FAILURE;
@@ -195,6 +198,7 @@ int main(void) {
     g_main_loop_run(loop);
 
     api_stop();
+    substream_stop();
     meta_stop();
     activity_flush(); /* store the period in progress while the card is still attached */
     video_stop();
