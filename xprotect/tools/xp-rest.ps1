@@ -72,6 +72,13 @@ switch ($Action) {
     $legacy = @((Api GET 'rules').array) | Where-Object { $_.displayName -eq 'edgerec: Live feed on demand' } | Select-Object -First 1
     if ($legacy) { Api PATCH "rules/$($legacy.id)" @{ enabled = $false } | Out-Null; "disabled the old rule 'edgerec: Live feed on demand' ($($legacy.id))" }
   }
+  'reload' {
+    # Address = hardware id. Disables and re-enables the hardware, so the recording server loads it again.
+    Api PATCH "hardware/$Address" @{ enabled = $false } | Out-Null
+    Start-Sleep -Seconds 5
+    Api PATCH "hardware/$Address" @{ enabled = $true } | Out-Null
+    "hardware $Address enabled = " + (Api GET "hardware/$Address").data.enabled
+  }
   'nomotion' {
     # Address = camera id. Turns off the recording server's own motion detection for that camera.
     Api PATCH "motionDetections/$Address" @{ enabled = $false } | Out-Null
