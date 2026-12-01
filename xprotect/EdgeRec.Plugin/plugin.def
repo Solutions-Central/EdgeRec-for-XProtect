@@ -1,0 +1,4 @@
+<plugin>
+   <file name="EdgeRecPlugin.dll" />
+   <load env="Service,Administration" />
+</plugin>

@@ -1,4 +1,0 @@
-<plugin>
-   <file name="EdgeRecAxisPlugin.dll" />
-   <load env="Service,Administration" />
-</plugin>

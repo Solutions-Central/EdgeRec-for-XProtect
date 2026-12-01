@@ -1,4 +1,8 @@
-# EdgeRec Axis storage format and API
+# EdgeRec camera API and storage format
+
+What an EdgeRec camera app records and serves. The EdgeRec Axis app (`cameras/axis`) implements it; other camera families
+implement the same API, so the XProtect side (drivers' playback and live code, the plug-in's pages) stays shared. Where a
+detail is specific to one family it says so.
 
 ## Tracks
 
@@ -43,7 +47,7 @@ Every video segment starts with a keyframe. Every metadata record has the keyfra
 
 ## HTTP API
 
-Served through the camera's web server with the camera's own authentication (admin):
+Served through the camera's web server with the camera's own authentication (admin). EdgeRec Axis:
 `http(s)://<camera>/local/edgerec_axis/api/<endpoint>`. All endpoints take `track=video|scene|objtrack`
 (default `video`).
 

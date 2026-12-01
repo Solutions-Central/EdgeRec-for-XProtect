@@ -1,9 +1,9 @@
 name: Build and release
 
-# Every push: builds the camera app, the XProtect driver and plug-in, and the MSI.
-# A tag vX.Y.Z (the camera app's version in app/manifest.json) also publishes a GitHub release with the MSI and the
-# camera app package; the Management Client's EdgeRec node updates cameras from the latest release. A tag with a
-# suffix (vX.Y.Z-rc.1) publishes a pre-release, which the update button ignores.
+# Every push: builds the camera apps (one job per camera family), the XProtect drivers and plug-in, and the MSI.
+# A tag vX.Y.Z (the suite version in VERSION) also publishes a GitHub release with the MSI and the camera app packages;
+# the Management Client's EdgeRec pages update cameras from the latest release. A tag with a suffix (vX.Y.Z-rc.1)
+# publishes a pre-release, which the update button ignores.
 
 on:
   push:
@@ -16,29 +16,40 @@ permissions:
   contents: write
 
 jobs:
-  camera-app:
-    name: Camera app (Axis ACAP SDK)
+  camera-apps:
+    name: Camera app (${{ matrix.family }})
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        family: [axis]
     steps:
       - uses: actions/checkout@v4
       - name: Build
-        run: ./build.sh
+        run: ./cameras/${{ matrix.family }}/build.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: camera-app
-          path: build/*.eap
+          name: camera-app-${{ matrix.family }}
+          path: cameras/${{ matrix.family }}/build/*.eap
           if-no-files-found: error
 
   installer:
-    name: XProtect driver, plug-in and MSI
-    needs: camera-app
+    name: XProtect drivers, plug-in and MSI
+    needs: camera-apps
     runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: camera-app
-          path: build
+          pattern: camera-app-*
+          path: artifacts
+      - name: Put the camera apps where the build expects them
+        shell: pwsh
+        run: |
+          foreach ($dir in Get-ChildItem artifacts -Directory) {
+            $family = $dir.Name -replace '^camera-app-', ''
+            New-Item -ItemType Directory -Force "cameras/$family/build" | Out-Null
+            Copy-Item "$($dir.FullName)/*" "cameras/$family/build/"
+          }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
@@ -50,9 +61,9 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: pwsh
         run: |
-          $version = (Get-Content app/manifest.json -Raw | ConvertFrom-Json).acapPackageConf.setup.version
+          $version = (Get-Content VERSION -Raw).Trim()
           $tag = '${{ github.ref_name }}'.TrimStart('v') -replace '-.*$', ''
-          if ($tag -ne $version) { throw "tag ${{ github.ref_name }} does not match the version in app/manifest.json ($version)" }
+          if ($tag -ne $version) { throw "tag ${{ github.ref_name }} does not match the version in VERSION ($version)" }
       - name: Build
         shell: pwsh
         run: ./installer/build-msi.ps1
@@ -71,4 +82,4 @@ jobs:
           $notes = (Get-Content installer/release-notes.md -Raw).Replace('{version}', $tag.TrimStart('v'))
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
           $extra = @(); if ($tag -match '-') { $extra += '--prerelease' }
-          gh release create $tag @files --title "XProtect EdgeRec Axis $($tag.TrimStart('v'))" --notes-file release-notes.md @extra
+          gh release create $tag @files --title "XProtect EdgeRec $($tag.TrimStart('v'))" --notes-file release-notes.md @extra
