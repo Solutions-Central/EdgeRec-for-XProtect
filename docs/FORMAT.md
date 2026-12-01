@@ -53,7 +53,7 @@ Served through the camera's web server with the camera's own authentication (adm
 | `recordings` | `from`, `to` (µs, optional) | JSON `segments: [[start_us, end_us, bytes], ...]`, max 50 000 |
 | `ranges` | `from`, `to`, `gap_ms` (default 1500) | JSON `ranges: [[start_us, end_us], ...]`: continuous recorded spans |
 | `segment` | `start` (exact segment start) or `at` (any time) | the segment file |
-| `live` | | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); with `live_align` on, every frame after the first is sent `video_delay_ms` after capture; a heartbeat record every 2 s while idle |
+| `live` | | chunked stream: header (start 0), then records as they arrive; video asks the encoder for a keyframe and starts on it (falls back to the newest keyframe held after 1.5 s); with `live_align` on, every frame after the first is sent `video_delay_ms` after capture; a heartbeat record every 2 s while idle. The header holds for the whole connection: when the encoder reopens with another codec, size or frame rate, the camera ends live video streams and clients reconnect to get the new header |
 | `activity` | `from`, `to` (µs), `kinds` (`people`, `vehicles`, `both`), `gap_ms` | JSON `ranges: [[start_us, end_us, kinds], ...]`, including periods in the segment still being written and the period in progress |
 | `config` | GET | JSON: the recording stream settings below, plus `native`, `resolutions` (what the camera offers), `settings_refused` |
 | `config` | POST form fields | changes any of the settings below; all or none are applied, saved on the camera; the stream reopens only for encoder changes; 400 with the reason when refused |

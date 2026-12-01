@@ -55,6 +55,10 @@ void video_stats(VideoStats* out);
 void video_get_config(VideoConfig* out);
 /* Applies new settings (the stream is reopened). Returns TRUE if anything changed. */
 gboolean video_set_config(const VideoConfig* cfg);
+/* Writes the live-stream header for the video being captured now and returns its format generation. A new
+ * generation starts whenever the codec, size or frame rate changes; every frame carries its generation
+ * (LiveFrame.gen), so a live client can tell when its header no longer fits. */
+guint32 video_live_header(guint8* out);
 /* Asks the encoder for a keyframe as soon as possible. */
 void video_force_keyframe(void);
 /* The scene analytics saw objects of these kinds (TRIGGER_*) at this time. Drives objects-only recording. */

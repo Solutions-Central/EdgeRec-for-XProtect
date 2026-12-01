@@ -30,6 +30,14 @@ static VideoStats stats;
 static gint64 window_start = 0;
 static guint64 window_bytes = 0;
 
+/* Stream formats by generation (slot gen % FORMAT_SLOTS), under stats_lock. A generation starts when the encoder
+ * reopens with another codec, size or frame rate. Frames carry their generation, so neither the writer nor a live
+ * client mixes formats; the history covers frames still queued for the card from earlier generations. */
+#define FORMAT_SLOTS 8
+static ErsHeader formats[FORMAT_SLOTS];
+static guint32 format_gen  = 0;
+static guint32 capture_gen = 0; /* the capture thread's copy of format_gen */
+
 /* The camera's full resolution in its native aspect ratio (follows the sensor's capture mode). */
 static gboolean native_resolution(guint* width, guint* height) {
     GError* error   = NULL;
@@ -192,7 +200,8 @@ static void record_frame(TrackWriter* writer, LiveRing* ring, const LiveFrame* f
             LiveFrame* old   = live_ring_get(ring, seq, 0, &evicted);
             if (!old)
                 continue;
-            write_frame(writer, old);
+            if (old->gen == f->gen) /* frames from before a format change cannot go in this segment */
+                write_frame(writer, old);
             live_frame_unref(old);
         }
         if (cfg.rec.objects_only)
@@ -223,6 +232,7 @@ static LiveFrame* copy_frame(VdoBuffer* buffer) {
         return NULL;
     guint64 utc_us = vdo_frame_get_utc_timestamp(frame);
     LiveFrame* f   = live_frame_new((gint64)utc_us, key ? ERS_FLAG_KEY : 0u, (guint32)size);
+    f->gen         = capture_gen;
 
     if (vdo_buffer_is_contiguous(buffer)) {
         gconstpointer data = vdo_buffer_get_data(buffer);
@@ -311,7 +321,15 @@ static gboolean open_stream(gboolean log_failure) {
     } else {
         g_clear_error(&error);
     }
-    writer_set_format(track_writer(TRACK_VIDEO), stats.codec, stats.width, stats.height, stats.fps);
+    guint32 fps_milli = (guint32)(stats.fps * 1000.0 + 0.5);
+    const ErsHeader* cur = &formats[format_gen % FORMAT_SLOTS];
+    if (format_gen == 0 || cur->codec != stats.codec || cur->width != stats.width || cur->height != stats.height ||
+        cur->fps_milli != fps_milli) {
+        format_gen++;
+        formats[format_gen % FORMAT_SLOTS] = (ErsHeader){
+            .codec = stats.codec, .width = (guint16)stats.width, .height = (guint16)stats.height, .fps_milli = fps_milli};
+    }
+    capture_gen = format_gen;
     if (config.dynamic_gop)
         syslog(LOG_INFO,
                "Video: %s %ux%u at %.2f fps, Zipstream %u, dynamic GOP %u..%u frames",
@@ -415,6 +433,7 @@ static gpointer writer_thread_main(gpointer data) {
     (void)data;
     TrackWriter* writer = track_writer(TRACK_VIDEO);
     LiveRing* ring      = track_ring(TRACK_VIDEO);
+    guint32 written_gen = 0;
     for (;;) {
         LiveFrame* f = g_async_queue_timeout_pop(write_queue, 200 * 1000);
         if (!f) {
@@ -425,6 +444,14 @@ static gpointer writer_thread_main(gpointer data) {
         if (g_atomic_int_compare_and_exchange(&write_gap, 1, 0)) {
             writer_finish_segment(writer); /* the writer resumes at the next keyframe */
             syslog(LOG_INFO, "SD card caught up; recording resumes at the next keyframe");
+        }
+        if (f->gen != written_gen) {
+            /* Set here, not when the encoder reopens, so frames still queued from the old format keep it. */
+            g_mutex_lock(&stats_lock);
+            ErsHeader h = formats[f->gen % FORMAT_SLOTS];
+            g_mutex_unlock(&stats_lock);
+            writer_set_format(writer, h.codec, h.width, h.height, h.fps_milli / 1000.0);
+            written_gen = f->gen;
         }
         record_frame(writer, ring, f);
         live_frame_unref(f);
@@ -465,6 +492,18 @@ void video_stop(void) {
 
 gboolean video_failed(void) {
     return g_atomic_int_get(&failed) != 0;
+}
+
+guint32 video_live_header(guint8* out) {
+    g_mutex_lock(&stats_lock);
+    ErsHeader h = formats[format_gen % FORMAT_SLOTS];
+    guint32 gen = format_gen;
+    g_mutex_unlock(&stats_lock);
+    if (gen == 0)
+        h.codec = ERS_CODEC_H264; /* nothing captured yet; the first frames end this stream and the client reconnects */
+    h.start_us = 0;
+    ers_encode_header(&h, out);
+    return gen;
 }
 
 void video_stats(VideoStats* out) {

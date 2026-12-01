@@ -363,7 +363,11 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
         return send_error(conn, 400, "unknown track");
     LiveRing* ring = track_ring((guint)t);
     guint8 hb[ERS_HEADER_SIZE];
-    writer_header(track_writer((guint)t), 0, hb);
+    guint32 gen = 0;
+    if (t == TRACK_VIDEO)
+        gen = video_live_header(hb);
+    else
+        writer_header(track_writer((guint)t), 0, hb);
     mg_send_http_ok(conn, "application/octet-stream", -1);
     if (mg_send_chunk(conn, (const char*)hb, ERS_HEADER_SIZE) <= 0)
         return 200;
@@ -386,6 +390,17 @@ static int h_live(struct mg_connection* conn, void* cbdata) {
         if (evicted) {
             seq = live_ring_start_seq(ring);
             continue;
+        }
+        if (f && f->gen != gen) {
+            gboolean newer = f->gen > gen;
+            seq            = f->seq + 1;
+            live_frame_unref(f);
+            if (!newer)
+                continue; /* left over from the previous format */
+            /* The encoder reopened with another codec, size or frame rate, so this stream's header no longer fits.
+             * End the stream; the client reconnects and gets the new header. */
+            syslog(LOG_INFO, "Live %s: stream format changed; closing so the client reconnects", track_name((guint)t));
+            break;
         }
         if (f && wait_key && !(f->flags & ERS_FLAG_KEY)) {
             seq = f->seq + 1;

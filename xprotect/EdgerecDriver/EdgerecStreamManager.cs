@@ -45,13 +45,19 @@ namespace EdgerecDriver
     /// <summary>
     /// Reads one edgerec live stream on a background thread into a bounded queue that the recording server drains.
     /// If the queue fills (the server is not reading), the oldest records are dropped.
+    /// The camera ends a live stream when the video format changes (codec, resolution or frame rate), because a
+    /// stream's header describes every record in it; the session then reconnects on its own and labels each record
+    /// with the header of the stream it came from, so the recording server sees no interruption.
     /// </summary>
     internal abstract class LiveSession : BaseStreamSession
     {
         private static readonly TimeSpan Silence = TimeSpan.FromSeconds(10);
-        private readonly BlockingCollection<ErsRecord> _queue = new BlockingCollection<ErsRecord>(new ConcurrentQueue<ErsRecord>(), 300);
-        private readonly LiveStream _stream;
+        private readonly BlockingCollection<LiveRecord> _queue = new BlockingCollection<LiveRecord>(new ConcurrentQueue<LiveRecord>(), 300);
+        private readonly EdgerecClient _client;
+        private readonly EdgeTrack _track;
+        private readonly object _streamLock = new object();
         private readonly string _name;
+        private LiveStream _stream;
         private volatile bool _stopping;
         private volatile bool _ended;
         private volatile string _error;
@@ -59,6 +65,8 @@ namespace EdgerecDriver
 
         protected LiveSession(EdgerecClient client, EdgeTrack track)
         {
+            _client = client;
+            _track = track;
             _name = EdgeTracks.Name(track);
             try
             {
@@ -78,13 +86,11 @@ namespace EdgerecDriver
 
         protected int Sequence { get; set; }
 
-        protected ErsHeader Header => _stream.Header;
-
         public sealed override bool GetLiveFrame(TimeSpan timeout, out BaseDataHeader header, out byte[] data)
         {
             header = null;
             data = null;
-            if (_queue.TryTake(out ErsRecord record, timeout)) return Build(record, out header, out data);
+            if (_queue.TryTake(out LiveRecord item, timeout)) return Build(item.Header, item.Record, out header, out data);
             if (_ended || DateTime.UtcNow.Ticks - Interlocked.Read(ref _lastDataTicks) > Silence.Ticks)
             {
                 string reason = _error ?? (_ended ? "stream ended" : "no data for " + Silence.TotalSeconds + " s");
@@ -98,9 +104,20 @@ namespace EdgerecDriver
         public override void Close()
         {
             _stopping = true;
+            LiveStream stream;
+            lock (_streamLock) stream = _stream;
+            DisposeQuietly(stream);
+        }
+
+        /// <summary>Turns one record into what the recording server gets. streamHeader is the header of the live
+        /// stream the record arrived on.</summary>
+        protected abstract bool Build(ErsHeader streamHeader, ErsRecord record, out BaseDataHeader header, out byte[] data);
+
+        private static void DisposeQuietly(LiveStream stream)
+        {
             try
             {
-                _stream.Dispose();
+                stream?.Dispose();
             }
             catch (Exception)
             {
@@ -108,19 +125,34 @@ namespace EdgerecDriver
             }
         }
 
-        protected abstract bool Build(ErsRecord record, out BaseDataHeader header, out byte[] data);
-
         private void ReadLoop()
         {
+            LiveStream stream;
+            lock (_streamLock) stream = _stream;
             try
             {
                 while (!_stopping)
                 {
-                    ErsRecord r = _stream.Next();
-                    if (r == null) break;
-                    Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
-                    if (r.IsHeartbeat || r.Data.Length == 0) continue;
-                    while (!_queue.TryAdd(r)) _queue.TryTake(out _);
+                    bool delivered = Pump(stream);
+                    if (_stopping) break;
+
+                    // Reconnect only after a stream that delivered something, so a camera that keeps ending streams
+                    // at once does not make this spin; the recording server then restarts the session itself.
+                    if (!delivered)
+                    {
+                        _error = "stream ended";
+                        break;
+                    }
+
+                    DisposeQuietly(stream);
+                    stream = _client.OpenLive(_track);
+                    lock (_streamLock) _stream = stream;
+                    if (_stopping) break; // Close() may have run before the swap; finally disposes the new stream
+                    Toolbox.Log.LogError(
+                        nameof(LiveSession),
+                        "edgerec live {0} reconnected after the camera ended the stream; now {1} (not an error)",
+                        _name,
+                        Describe(stream.Header));
                 }
             }
             catch (Exception ex)
@@ -133,8 +165,46 @@ namespace EdgerecDriver
             }
             finally
             {
+                if (_stopping) DisposeQuietly(stream);
                 _ended = true;
             }
+        }
+
+        /// <summary>Queues the stream's records until it ends. True if it delivered any data record.</summary>
+        private bool Pump(LiveStream stream)
+        {
+            bool delivered = false;
+            while (!_stopping)
+            {
+                ErsRecord r = stream.Next();
+                if (r == null) break;
+                Interlocked.Exchange(ref _lastDataTicks, DateTime.UtcNow.Ticks);
+                if (r.IsHeartbeat || r.Data.Length == 0) continue;
+                delivered = true;
+                var item = new LiveRecord(stream.Header, r);
+                while (!_queue.TryAdd(item)) _queue.TryTake(out _);
+            }
+
+            return delivered;
+        }
+
+        private static string Describe(ErsHeader h)
+        {
+            string codec = h.Codec == ErsHeader.CodecH265 ? "H.265" : h.Codec == ErsHeader.CodecH264 ? "H.264" : "codec " + h.Codec;
+            return h.Width > 0 ? codec + " " + h.Width + "x" + h.Height : codec;
+        }
+
+        private sealed class LiveRecord
+        {
+            public LiveRecord(ErsHeader header, ErsRecord record)
+            {
+                Header = header;
+                Record = record;
+            }
+
+            public ErsHeader Header { get; }
+
+            public ErsRecord Record { get; }
         }
     }
 
@@ -147,7 +217,7 @@ namespace EdgerecDriver
         {
         }
 
-        protected override bool Build(ErsRecord record, out BaseDataHeader header, out byte[] data)
+        protected override bool Build(ErsHeader streamHeader, ErsRecord record, out BaseDataHeader header, out byte[] data)
         {
             header = null;
             data = null;
@@ -156,7 +226,7 @@ namespace EdgerecDriver
             data = record.Data;
             header = new VideoHeader
             {
-                CodecType = Header.Codec == ErsHeader.CodecH265 ? VideoCodecType.H265 : VideoCodecType.H264,
+                CodecType = streamHeader.Codec == ErsHeader.CodecH265 ? VideoCodecType.H265 : VideoCodecType.H264,
                 Length = (ulong)data.Length,
                 SequenceNumber = Sequence++,
                 SyncFrame = record.IsKey,
@@ -176,7 +246,7 @@ namespace EdgerecDriver
         {
         }
 
-        protected override bool Build(ErsRecord record, out BaseDataHeader header, out byte[] data)
+        protected override bool Build(ErsHeader streamHeader, ErsRecord record, out BaseDataHeader header, out byte[] data)
         {
             header = null;
             data = null;

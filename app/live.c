@@ -39,6 +39,7 @@ LiveFrame* live_frame_new(gint64 ts_us, guint32 flags, guint32 size) {
     f->ts_us     = ts_us;
     f->flags     = flags;
     f->size      = size;
+    f->gen       = 0;
     return f;
 }
 

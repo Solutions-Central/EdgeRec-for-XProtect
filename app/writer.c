@@ -58,12 +58,14 @@ void writer_header(TrackWriter* w, gint64 start_us, guint8* out) {
 
 void writer_set_format(TrackWriter* w, guint32 codec, guint width, guint height, gdouble fps) {
     g_mutex_lock(&w->lock);
-    if (w->codec != codec)
-        close_locked(w); /* a segment holds one codec */
+    guint16 wd = (guint16)width, ht = (guint16)height;
+    guint32 fm = (guint32)(fps * 1000.0 + 0.5);
+    if (w->codec != codec || w->width != wd || w->height != ht || w->fps_milli != fm)
+        close_locked(w); /* a segment holds one format (its header describes every record) */
     w->codec     = codec;
-    w->width     = (guint16)width;
-    w->height    = (guint16)height;
-    w->fps_milli = (guint32)(fps * 1000.0 + 0.5);
+    w->width     = wd;
+    w->height    = ht;
+    w->fps_milli = fm;
     g_mutex_unlock(&w->lock);
 }
 

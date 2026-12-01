@@ -10,6 +10,7 @@ typedef struct {
     gint64 ts_us;
     guint32 flags;
     guint32 size;
+    guint32 gen; /* video: format generation of the stream that produced it (see video_live_header); else 0 */
     guint8 data[];
 } LiveFrame;
 

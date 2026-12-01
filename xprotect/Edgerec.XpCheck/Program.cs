@@ -105,6 +105,23 @@ namespace Edgerec.XpCheck
             public int Flags;
             public int Size;
             public int Seq;
+            public string Payload; // codec the payload's first NAL unit looks like: "H.264", "H.265" or "?"
+        }
+
+        /// <summary>Which codec the first Annex B NAL unit in a payload looks like. An H.265 NAL header is two bytes
+        /// with the second one 0x01 for a single-layer stream; an H.264 one is a single byte.</summary>
+        private static string SniffCodec(byte[] b, int from, int to)
+        {
+            for (int i = from; i + 4 < to && i < from + 64; i++)
+            {
+                if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 1) continue;
+                int n0 = b[i + 3], n1 = b[i + 4];
+                int h265Type = (n0 >> 1) & 0x3F;
+                bool h265 = (n0 & 0x81) == 0 && n1 == 0x01 && (h265Type <= 21 || (h265Type >= 32 && h265Type <= 40));
+                return h265 ? "H.265" : (n0 & 0x80) == 0 ? "H.264" : "?";
+            }
+
+            return "?";
         }
 
         private static List<Frame> Parse(byte[] content)
@@ -123,6 +140,7 @@ namespace Edgerec.XpCheck
                     Sync = Ms(content, off + 12),
                     Picture = Ms(content, off + 20),
                     Size = total,
+                    Payload = SniffCodec(content, off + 32, off + total),
                 });
                 off += total;
             }
@@ -226,6 +244,7 @@ namespace Edgerec.XpCheck
         {
             var src = new RawLiveSource(camera);
             var samples = new List<(long Arrival, DateTime Picture, int Flags, int Size)>();
+            var codecs = new SortedDictionary<string, int>();
             var sw = Stopwatch.StartNew();
             DateTime t0 = DateTime.UtcNow;
             long firstMs = -1;
@@ -235,7 +254,12 @@ namespace Edgerec.XpCheck
                 long now = sw.ElapsedMilliseconds;
                 lock (samples)
                 {
-                    foreach (Frame f in Parse(a.LiveContent.Content)) samples.Add((now, f.Picture, f.Flags, f.Size));
+                    foreach (Frame f in Parse(a.LiveContent.Content))
+                    {
+                        samples.Add((now, f.Picture, f.Flags, f.Size));
+                        string key = $"label 0x{f.Codec:X4}, payload {f.Payload}";
+                        codecs[key] = codecs.TryGetValue(key, out int n) ? n + 1 : 1;
+                    }
                 }
 
                 if (firstMs < 0) firstMs = now;
@@ -247,6 +271,7 @@ namespace Edgerec.XpCheck
             src.LiveModeStart = false;
             src.Close();
             Console.WriteLine($"first frame after {firstMs} ms; {samples.Count} frames in {seconds} s");
+            foreach (var kv in codecs) Console.WriteLine($"  {kv.Key}: {kv.Value} frames");
             if (samples.Count < 2) return 1;
             var lag = samples.Select(x => (t0.AddMilliseconds(x.Arrival) - x.Picture).TotalMilliseconds).OrderBy(x => x).ToArray();
             var gaps = samples.Zip(samples.Skip(1), (a, b) => (double)(b.Arrival - a.Arrival)).OrderBy(x => x).ToArray();
