@@ -4,7 +4,7 @@
 
 #include <glib.h>
 
-#define EDGEREC_VERSION "0.5.0"
+#define EDGEREC_VERSION "0.5.1"
 
 /* On-disk segment format, all integers little-endian. See docs/FORMAT.md.
  *

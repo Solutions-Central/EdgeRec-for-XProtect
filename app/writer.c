@@ -177,6 +177,15 @@ void writer_finish_segment(TrackWriter* w) {
     g_mutex_unlock(&w->lock);
 }
 
+gchar* writer_flush_part(TrackWriter* w) {
+    gchar* path = NULL;
+    g_mutex_lock(&w->lock);
+    if (w->f && w->part && fflush(w->f) == 0)
+        path = g_strdup(w->part);
+    g_mutex_unlock(&w->lock);
+    return path;
+}
+
 void writer_stats(TrackWriter* w, WriterStats* out) {
     g_mutex_lock(&w->lock);
     *out = w->st;

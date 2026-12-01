@@ -25,6 +25,9 @@ void writer_set_storage(TrackWriter* w, gboolean on);
 void writer_append(TrackWriter* w, gint64 ts_us, guint32 flags, const guint8* data, guint32 size);
 /* Closes and commits the current segment (recording paused); the next keyframe starts a new one. */
 void writer_finish_segment(TrackWriter* w);
+/* Flushes the segment being written and returns a copy of its path (NULL when none is open), so a reader can see
+ * records that are not in the store yet. The file may be renamed into the store at any moment. Free with g_free. */
+gchar* writer_flush_part(TrackWriter* w);
 /* Segment-format header for this track (used for live streams with start_us = 0). */
 void writer_header(TrackWriter* w, gint64 start_us, guint8* out);
 void writer_stats(TrackWriter* w, WriterStats* out);

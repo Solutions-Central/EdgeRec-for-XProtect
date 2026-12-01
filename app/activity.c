@@ -95,6 +95,13 @@ static void read_segment(const gchar* path, GArray* out) {
 
 void activity_append_json(GString* json, gint64 from_us, gint64 to_us, guint kinds, gint64 gap_us) {
     GArray* all = g_array_new(FALSE, FALSE, sizeof(Period));
+    /* The segment being written first: its periods reach the store only when it is finished, which is an hour
+     * or more after they happened. Reading it before the store means a segment finished in between is seen
+     * twice (the copies merge below) rather than not at all. */
+    gchar* part = writer_flush_part(track_writer(TRACK_ACTIVITY));
+    if (part)
+        read_segment(part, all);
+    g_free(part);
     gboolean truncated = FALSE;
     gint64 look_back   = from_us > G_MININT64 + ACTIVITY_MAX_PERIOD_US ? from_us - ACTIVITY_MAX_PERIOD_US : from_us;
     GArray* segs       = segstore_query(TRACK_ACTIVITY, look_back, to_us, 100000, &truncated);
