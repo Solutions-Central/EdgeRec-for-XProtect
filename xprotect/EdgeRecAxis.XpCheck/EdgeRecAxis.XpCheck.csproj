@@ -15,10 +15,11 @@
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
     <Reference Include="Microsoft.CSharp" />
     <Reference Include="System.Web.Extensions" />
-    <Compile Include="..\EdgeRecAxisPlugin\EdgeRecAxisProfile.cs" Link="EdgeRecAxisProfile.cs" />
-    <Compile Include="..\EdgeRecAxisPlugin\DriverCommandClient.cs" Link="DriverCommandClient.cs" />
-    <Compile Include="..\EdgeRecAxisPlugin\CameraStatus.cs" Link="CameraStatus.cs" />
-    <Compile Include="..\EdgeRecAxisPlugin\ReleaseFeed.cs" Link="ReleaseFeed.cs" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Net.Http" />
+    <!-- The plug-in's code (all but its plug-in definition), so XpCheck can run what the Management Client runs. -->
+    <Compile Include="..\EdgeRecAxisPlugin\**\*.cs" Exclude="..\EdgeRecAxisPlugin\obj\**;..\EdgeRecAxisPlugin\bin\**;..\EdgeRecAxisPlugin\EdgeRecAxisPlugin.cs" LinkBase="Plugin" />
   </ItemGroup>
 
 </Project>

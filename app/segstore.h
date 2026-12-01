@@ -39,6 +39,10 @@ gchar* segstore_segment_at(guint track, gint64 t_us, SegInfo* out);
 GArray* segstore_query(guint track, gint64 from_us, gint64 to_us, guint limit, gboolean* truncated);
 
 void segstore_stats(guint track, StoreStats* out);
+/* Adds what the track holds in each of count buckets of bucket_us, starting at from_us: bytes (a segment's bytes are
+ * shared out by time) and, if seconds is not NULL, recorded time. Gaps of up to a second between segments count as
+ * recorded (the last frame of a segment lasts until the next one starts). */
+void segstore_histogram(guint track, gint64 from_us, gint64 bucket_us, guint count, gdouble* bytes, gdouble* seconds);
 /* Deletes the oldest segments (all tracks, oldest first) while free space is low. Call periodically. */
 void segstore_enforce_retention(void);
 

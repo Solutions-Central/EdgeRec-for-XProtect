@@ -21,6 +21,8 @@ namespace EdgeRecAxis.Setup
         public string PackageName { get; set; }
 
         public string PackageUrl { get; set; }
+
+        public DateTime? Published { get; set; }
     }
 
     /// <summary>
@@ -40,7 +42,7 @@ namespace EdgeRecAxis.Setup
             {
                 string text = http.GetStringAsync("https://api.github.com/repos/" + Repository + "/releases/latest").GetAwaiter().GetResult();
                 var release = new JavaScriptSerializer().DeserializeObject(text) as Dictionary<string, object>
-                    ?? throw new InvalidOperationException("unexpected answer from GitHub");
+                    ?? throw new InvalidOperationException("Unexpected answer from GitHub.");
                 foreach (Dictionary<string, object> asset in ((release.TryGetValue("assets", out object a) ? a as IEnumerable : null) ?? new object[0]).OfType<Dictionary<string, object>>())
                 {
                     string name = asset.TryGetValue("name", out object n) ? n as string : null;
@@ -53,10 +55,11 @@ namespace EdgeRecAxis.Setup
                         PageUrl = release.TryGetValue("html_url", out object h) ? h as string : null,
                         PackageName = name,
                         PackageUrl = asset.TryGetValue("browser_download_url", out object u) ? u as string : null,
+                        Published = release.TryGetValue("published_at", out object pa) && DateTime.TryParse(pa as string, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal, out DateTime published) ? published.ToLocalTime() : (DateTime?)null,
                     };
                 }
 
-                throw new InvalidOperationException("the latest release on GitHub has no camera app package");
+                throw new InvalidOperationException("The latest release on GitHub has no camera app package.");
             }
         }
 

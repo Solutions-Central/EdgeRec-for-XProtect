@@ -14,7 +14,7 @@
             "vendor": "EdgeRec",
             "vendorId": "1234567890",
             "runMode": "respawn",
-            "version": "0.7.1",
+            "version": "0.8.0",
             "compatibleOsVersions": [
                 {
                     "max": "13"

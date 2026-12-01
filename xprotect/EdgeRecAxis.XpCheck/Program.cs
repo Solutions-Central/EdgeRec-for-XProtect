@@ -58,6 +58,12 @@ namespace EdgeRecAxis.XpCheck
                         return MetaLive(Find(Kind.Metadata, args[1]), int.Parse(args[2]));
                     case "edgerec":
                         return EdgeRecTable();
+                    case "ui":
+                    {
+                        int w = Array.IndexOf(args, "--width");
+                        string folder = args.Length > 1 && !args[1].StartsWith("--", StringComparison.Ordinal) ? args[1] : @"C:\rsre\ui";
+                        return RenderUi(folder, args.Contains("--dark"), w > 0 ? int.Parse(args[w + 1]) : 1400);
+                    }
                     case "update":
                         return UpdateCamera(args[1], args[2]);
                     case "drivercmd":
@@ -200,36 +206,36 @@ namespace EdgeRecAxis.XpCheck
         /// <summary>What the Management Client's EdgeRec node shows, from the command line.</summary>
         private static int EdgeRecTable()
         {
-            var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
-            foreach (var hw in EdgeRecAxis.Setup.EdgeRecAxisProfile.EdgeRecAxisHardware(site))
+            var sw = Stopwatch.StartNew();
+            EdgeRecAxis.Setup.FleetSnapshot snapshot = EdgeRecAxis.Setup.Fleet.Load(null, true);
+            Console.WriteLine($"{snapshot.Cameras.Count} EdgeRec camera(s) read in {sw.ElapsedMilliseconds} ms");
+            foreach (EdgeRecAxis.Setup.CameraStatus c in snapshot.Cameras)
             {
-                foreach (var cam in hw.CameraFolder.Cameras)
+                Console.WriteLine($"{c.Name} [{c.Product.Name}] {c.HealthText}{(string.IsNullOrEmpty(c.HealthDetail) ? "" : ": " + c.HealthDetail)}");
+                if (c.Error != null || !c.Enabled) continue;
+                Console.WriteLine($"  {c.Model}, {c.Product.FirmwareName} {c.Firmware}, {c.Address}, serial {c.Serial}, on {c.RecordingServer}");
+                Console.WriteLine($"  app {c.AppText} ({c.AppState}), shipped with the driver {c.ShippedVersion}; recording {c.RecordingModeText}, now {c.RecordingNow}");
+                Console.WriteLine($"  main {c.Main} at {c.Main.BitrateBps / 1e6:0.00} Mbit/s; low resolution {c.Sub} ({c.Sub.Clients} viewers)");
+                Console.WriteLine($"  SD {c.SdUsedText} ({c.SdState}); card life {c.CardLifeText}; recording time {c.RetentionText}; oldest {c.OldestRecording}");
+                if (c.History == null)
                 {
-                    var sw = Stopwatch.StartNew();
-                    EdgeRecAxis.Setup.CameraStatus c;
-                    try
-                    {
-                        c = EdgeRecAxis.Setup.CameraStatus.From(cam.Id, cam.DisplayName, true, EdgeRecAxis.Setup.DriverCommandClient.Status(cam.Id));
-                    }
-                    catch (Exception ex)
-                    {
-                        Console.WriteLine($"{cam.DisplayName}: {ex.Message}");
-                        continue;
-                    }
+                    Console.WriteLine($"  history: none ({c.HistoryError})");
+                    continue;
+                }
 
-                    Console.WriteLine($"{c.Name} ({sw.ElapsedMilliseconds} ms)");
-                    Console.WriteLine($"  {c.Product}, AXIS OS {c.Firmware}, {c.Address}");
-                    Console.WriteLine($"  app {c.AppText}, shipped with the driver {c.ShippedVersion}");
-                    Console.WriteLine($"  live streams {c.LiveStreams}; recording now {c.RecordingNow}");
-                    Console.WriteLine($"  SD used {c.SdUsedText}; available {c.SdFreeText}; card life {c.CardLifeText}");
-                    Console.WriteLine($"  oldest recording {c.OldestText}; recording time on card {c.RetentionText}");
+                Console.WriteLine($"  history: {c.History.Bytes.Length} hours from {c.History.FromUtc.ToLocalTime()} local, {c.History.Bytes.Sum() / 1e9:0.00} GB, {c.History.VideoSeconds.Sum() / 3600:0.0} h of video");
+                foreach (var d in EdgeRecAxis.Setup.Views.Metrics.Days(new[] { c }, 7))
+                {
+                    string gb = d.Bytes == null ? "-" : (d.Bytes.Value / 1e9).ToString("0.00") + " GB";
+                    string h = d.Seconds == null ? "-" : (d.Seconds.Value / 3600).ToString("0.0") + " h";
+                    Console.WriteLine($"    {d.Day:ddd MMM dd}: {gb}, {h}");
                 }
             }
 
             try
             {
                 var r = EdgeRecAxis.Setup.ReleaseFeed.Latest();
-                Console.WriteLine($"latest release on GitHub: {r.Version} ({r.PackageName})");
+                Console.WriteLine($"latest release on GitHub: {r.Version} ({r.PackageName}, published {r.Published})");
             }
             catch (Exception ex)
             {
@@ -237,6 +243,106 @@ namespace EdgeRecAxis.XpCheck
             }
 
             return 0;
+        }
+
+        /// <summary>
+        /// Renders the EdgeRec pages with the site's real cameras to PNG files (and writes a report), the way the Management
+        /// Client shows them: ui [folder] [--dark] [--width N].
+        /// </summary>
+        private static int RenderUi(string folder, bool dark, int width)
+        {
+            System.IO.Directory.CreateDirectory(folder);
+            EdgeRecAxis.Setup.FleetSnapshot snapshot = EdgeRecAxis.Setup.Fleet.Load(null, true);
+            try
+            {
+                EdgeRecAxis.Setup.Updater.Latest(EdgeRecAxis.Setup.EdgeRecProduct.Axis, false);
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine("release check failed: " + ex.Message);
+            }
+
+            string site = EdgeRecAxis.Setup.Fleet.SiteName();
+            Exception failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    EdgeRecAxis.Setup.Ui.Palette.Current = dark ? EdgeRecAxis.Setup.Ui.Palette.Dark : EdgeRecAxis.Setup.Ui.Palette.Light;
+                    string suffix = dark ? "-dark" : string.Empty;
+                    var fleet = new EdgeRecAxis.Setup.Views.FleetPage();
+                    RenderPage(fleet, () => fleet.Bind(snapshot), System.IO.Path.Combine(folder, "fleet" + suffix + ".png"), width);
+                    var product = new EdgeRecAxis.Setup.Views.ProductPage();
+                    RenderPage(product, () =>
+                    {
+                        product.ShowProduct(EdgeRecAxis.Setup.EdgeRecProduct.Axis, false);
+                        product.Bind(snapshot.Where(c => c.Product == EdgeRecAxis.Setup.EdgeRecProduct.Axis));
+                    }, System.IO.Path.Combine(folder, "product" + suffix + ".png"), width);
+                    int i = 0;
+                    foreach (EdgeRecAxis.Setup.CameraStatus c in snapshot.Cameras)
+                    {
+                        var page = new EdgeRecAxis.Setup.Views.CameraPage();
+                        RenderPage(page, () => page.Bind(c), System.IO.Path.Combine(folder, "camera" + (++i) + suffix + ".png"), width);
+                    }
+
+                    using (System.Windows.Forms.Form dialog = EdgeRecAxis.Setup.Views.ReportDialog.Preview(snapshot, EdgeRecAxis.Setup.Views.ReportDialog.Scopes(snapshot, null, null)))
+                    {
+                        dialog.StartPosition = System.Windows.Forms.FormStartPosition.Manual;
+                        dialog.Location = new System.Drawing.Point(-10000, -10000);
+                        dialog.ShowInTaskbar = false;
+                        dialog.Show();
+                        System.Windows.Forms.Application.DoEvents();
+                        using (var bmp = new System.Drawing.Bitmap(dialog.Width, dialog.Height))
+                        {
+                            dialog.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, dialog.Width, dialog.Height));
+                            bmp.Save(System.IO.Path.Combine(folder, "report-dialog" + suffix + ".png"), System.Drawing.Imaging.ImageFormat.Png);
+                        }
+                    }
+
+                    var report = new EdgeRecAxis.Setup.Views.ReportWriter(snapshot, EdgeRecAxis.Setup.Views.ReportKinds.All[0], "All EdgeRec cameras", 30, site);
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "report.html"), report.Html(), new System.Text.UTF8Encoding(false));
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "report-cameras.csv"), report.CamerasCsv(), new System.Text.UTF8Encoding(true));
+                    System.IO.File.WriteAllText(System.IO.Path.Combine(folder, "report-daily.csv"), report.DailyCsv(), new System.Text.UTF8Encoding(true));
+                }
+                catch (Exception ex)
+                {
+                    failure = ex;
+                }
+            });
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            thread.Join();
+            if (failure != null)
+            {
+                Console.Error.WriteLine(failure.ToString());
+                return 1;
+            }
+
+            foreach (string f in System.IO.Directory.GetFiles(folder))
+                Console.WriteLine($"  {System.IO.Path.GetFileName(f),-24} {new System.IO.FileInfo(f).Length,9}");
+            return 0;
+        }
+
+        private static void RenderPage(EdgeRecAxis.Setup.Ui.PageBase page, Action bind, string path, int width)
+        {
+            page.Dock = System.Windows.Forms.DockStyle.None;
+            page.Size = new System.Drawing.Size(width, 1200);
+            page.CreateControl();
+            bind();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                page.Size = new System.Drawing.Size(width, page.ContentHeight);
+                page.Relayout();
+                System.Windows.Forms.Application.DoEvents();
+            }
+
+            using (var bmp = new System.Drawing.Bitmap(page.Width, page.Height))
+            {
+                page.DrawToBitmap(bmp, new System.Drawing.Rectangle(0, 0, page.Width, page.Height));
+                bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
+            }
+
+            page.Dispose();
         }
 
         /// <summary>What the node's update button does, with a package file instead of the GitHub download.</summary>

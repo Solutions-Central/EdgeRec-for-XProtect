@@ -348,6 +348,54 @@ void segstore_stats(guint track, StoreStats* out) {
     g_mutex_unlock(&lock);
 }
 
+#define HISTOGRAM_JOIN_US ((gint64)G_USEC_PER_SEC)
+
+void segstore_histogram(guint track, gint64 from_us, gint64 bucket_us, guint count, gdouble* bytes, gdouble* seconds) {
+    if (bucket_us <= 0 || count == 0)
+        return;
+    gint64 to_us = from_us + bucket_us * (gint64)count;
+    g_mutex_lock(&lock);
+    if (root_dir && track < TRACK_COUNT && idx[track]) {
+        GArray* a = idx[track];
+        guint lo = 0, hi = a->len;
+        while (lo < hi) {
+            guint mid = lo + (hi - lo) / 2;
+            if (g_array_index(a, SegInfo, mid).end_us + HISTOGRAM_JOIN_US < from_us)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        for (guint i = lo; i < a->len; i++) {
+            const SegInfo* s = &g_array_index(a, SegInfo, i);
+            if (s->start_us >= to_us)
+                break;
+            gint64 end = s->end_us;
+            if (i + 1 < a->len) {
+                gint64 next = g_array_index(a, SegInfo, i + 1).start_us;
+                if (next > end && next - end <= HISTOGRAM_JOIN_US)
+                    end = next;
+            }
+            gint64 len = end - s->start_us;
+            if (len <= 0) {
+                if (s->start_us >= from_us)
+                    bytes[(s->start_us - from_us) / bucket_us] += (gdouble)s->bytes;
+                continue;
+            }
+            gint64 t = MAX(s->start_us, from_us), stop = MIN(end, to_us);
+            while (t < stop) {
+                guint b      = (guint)((t - from_us) / bucket_us);
+                gint64 e     = MIN(stop, from_us + (gint64)(b + 1) * bucket_us);
+                gdouble part = (gdouble)(e - t);
+                bytes[b] += (gdouble)s->bytes * part / (gdouble)len;
+                if (seconds)
+                    seconds[b] += part / (gdouble)G_USEC_PER_SEC;
+                t = e;
+            }
+        }
+    }
+    g_mutex_unlock(&lock);
+}
+
 static gdouble free_pct(void) {
     guint64 total = 0, avail = 0;
     if (!disk_usage(root_dir, &total, &avail))

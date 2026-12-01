@@ -23,6 +23,7 @@
 #define MAX_LIST      50000u
 #define DEFAULT_GAP_US (1500 * 1000)
 #define KEYFRAME_WAIT_US (1500 * 1000)
+#define MAX_STAT_BUCKETS 2000
 
 static struct mg_context* ctx = NULL;
 static gint stopping          = 0;
@@ -136,7 +137,41 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
                                ws.segments,
                                ws.write_errors);
     }
+    VideoConfig cfg;
+    video_get_config(&cfg);
+    g_string_append(j, "},\"settings\":{");
+    config_append_json(j, &cfg);
     g_string_append(j, "}}");
+    return send_json(conn, j);
+}
+
+/* GET stats?from=<us>&bucket=<s>&count=<n> -> {"from_us":..,"bucket_s":..,"bytes":[..],"video_s":[..]}: per bucket, the
+ * bytes the recordings on the card take (all tracks) and the seconds of video recorded. Only what is still on the card
+ * counts: buckets older than the oldest recording are 0. */
+static int h_stats(struct mg_connection* conn, void* cbdata) {
+    (void)cbdata;
+    const struct mg_request_info* ri = mg_get_request_info(conn);
+    gint64 from = 0, bucket_s = 3600, count = 24;
+    if (!i64_param(ri, "from", &from))
+        return send_error(conn, 400, "from (UTC microseconds) required");
+    i64_param(ri, "bucket", &bucket_s);
+    i64_param(ri, "count", &count);
+    if (bucket_s < 60 || bucket_s > 7 * 86400 || count < 1 || count > MAX_STAT_BUCKETS)
+        return send_error(conn, 400, "bucket must be 60..604800 seconds and count 1..2000");
+    gdouble* bytes   = g_new0(gdouble, (gsize)count);
+    gdouble* seconds = g_new0(gdouble, (gsize)count);
+    for (guint t = 0; t < TRACK_COUNT; t++)
+        segstore_histogram(t, from, bucket_s * G_USEC_PER_SEC, (guint)count, bytes, t == TRACK_VIDEO ? seconds : NULL);
+    GString* j = g_string_new(NULL);
+    g_string_append_printf(j, "{\"from_us\":%" G_GINT64_FORMAT ",\"bucket_s\":%" G_GINT64_FORMAT ",\"bytes\":[", from, bucket_s);
+    for (gint64 i = 0; i < count; i++)
+        g_string_append_printf(j, "%s%.0f", i ? "," : "", bytes[i]);
+    g_string_append(j, "],\"video_s\":[");
+    for (gint64 i = 0; i < count; i++)
+        g_string_append_printf(j, "%s%.0f", i ? "," : "", seconds[i]);
+    g_string_append(j, "]}");
+    g_free(bytes);
+    g_free(seconds);
     return send_json(conn, j);
 }
 
@@ -494,6 +529,7 @@ gboolean api_start(void) {
     mg_set_request_handler(ctx, API_PREFIX "/config", h_config, NULL);
     mg_set_request_handler(ctx, API_PREFIX "/keyframe", h_keyframe, NULL);
     mg_set_request_handler(ctx, API_PREFIX "/activity", h_activity, NULL);
+    mg_set_request_handler(ctx, API_PREFIX "/stats", h_stats, NULL);
     syslog(LOG_INFO, "HTTP API listening on %s", API_LISTEN);
     return TRUE;
 }

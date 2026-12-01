@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -174,6 +175,18 @@ namespace EdgeRecAxis.Client
         public string GetStatusJson()
         {
             using HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_api, "status")));
+            return ReadText(response);
+        }
+
+        /// <summary>
+        /// What the recordings on the card take per time bucket (see docs/FORMAT.md, "stats"), as the JSON the camera sends.
+        /// Needs app 0.8.0 or later (older apps answer 404: <see cref="EdgeHttpException"/>).
+        /// </summary>
+        public string GetStatsJson(long fromMicros, int bucketSeconds, int count)
+        {
+            string query = "stats?from=" + fromMicros.ToString(CultureInfo.InvariantCulture) + "&bucket=" + bucketSeconds.ToString(CultureInfo.InvariantCulture) +
+                           "&count=" + count.ToString(CultureInfo.InvariantCulture);
+            using HttpResponseMessage response = Send(() => _http.GetAsync(new Uri(_api, query)));
             return ReadText(response);
         }
 

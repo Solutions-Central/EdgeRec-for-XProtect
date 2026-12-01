@@ -19,6 +19,7 @@ namespace EdgeRecAxisDriver
         public static void Register(EdgeRecAxisContainer container)
         {
             container.CommandManager.RegisterCommand(StatusCommand.Id, new StatusCommand(container));
+            container.CommandManager.RegisterCommand(StatsCommand.Id, new StatsCommand(container));
             container.CommandManager.RegisterCommand(UploadCommand.Id, new UploadCommand());
             container.CommandManager.RegisterCommand(InstallCommand.Id, new InstallCommand(container));
         }
@@ -105,6 +106,50 @@ namespace EdgeRecAxisDriver
 
                 j.Append("\"edgerec\":").Append(string.IsNullOrWhiteSpace(status) ? "null" : status.Trim()).Append('}');
                 return j.ToString();
+            }
+            catch (Exception ex)
+            {
+                return DriverCommands.Error(ex.Message);
+            }
+        }
+    }
+
+    /// <summary>
+    /// "EdgeRecAxisStats": what the recordings on the camera's card take per time bucket, for the Management Client's charts.
+    /// Parameter "&lt;from, UTC microseconds&gt;|&lt;bucket seconds&gt;|&lt;count&gt;"; answers
+    /// {"ok":true,"stats":{"from_us","bucket_s","bytes":[...],"video_s":[...]}} (the camera app's "stats", app 0.8.0 or later).
+    /// </summary>
+    internal sealed class StatsCommand : BaseCommand
+    {
+        public const string Id = "EdgeRecAxisStats";
+
+        private readonly EdgeRecAxisContainer _container;
+
+        public StatsCommand(EdgeRecAxisContainer container)
+        {
+            _container = container;
+        }
+
+        public override string Execute(string deviceId, string parameter)
+        {
+            try
+            {
+                string[] parts = (parameter ?? string.Empty).Split('|');
+                if (parts.Length != 3 || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long from) ||
+                    !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int bucket) ||
+                    !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int count))
+                    return DriverCommands.Error("expected \"<from us>|<bucket seconds>|<count>\"");
+                string stats;
+                try
+                {
+                    stats = _container.ConnectionManager.Client.GetStatsJson(from, bucket, count);
+                }
+                catch (EdgeHttpException ex) when (ex.Status == System.Net.HttpStatusCode.NotFound)
+                {
+                    return DriverCommands.Error("the camera's EdgeRec Axis app is older than 0.8.0 and keeps no statistics; update it");
+                }
+
+                return "{\"ok\":true,\"stats\":" + stats.Trim() + "}";
             }
             catch (Exception ex)
             {

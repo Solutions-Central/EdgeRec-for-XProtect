@@ -16,7 +16,8 @@ namespace EdgeRecAxis.Setup
     /// The EdgeRec Axis plug-in. In the Event Server it gives every camera and metadata device on the EdgeRec Axis driver
     /// the EdgeRec Axis settings (see <see cref="EdgeRecAxisProfile"/>) once, when it first appears, and turns on adaptive
     /// streaming in the Smart Client profiles once. In the Management Client it adds the "EdgeRec" node under Devices:
-    /// every EdgeRec Axis camera with its app, SD card and recording time, and updates from the GitHub releases.
+    /// every EdgeRec camera with storage, recording history and health, each product with its camera app updates
+    /// (from the GitHub releases), each camera's page, and reports (see <see cref="EdgeRecTree"/>).
     /// </summary>
     public class EdgeRecAxisPluginDefinition : PluginDefinition
     {
@@ -33,7 +34,7 @@ namespace EdgeRecAxis.Setup
 
         public override string VersionString => "1.0.0.0";
 
-        public override Image Icon => _icon ?? (_icon = EdgeRecCameras.Icon());
+        public override Image Icon => _icon ?? (_icon = EdgeRecTree.BrandIcon);
 
         public override List<BackgroundPlugin> BackgroundPlugins => _background;
 
@@ -42,14 +43,7 @@ namespace EdgeRecAxis.Setup
         public override void Init()
         {
             if (EnvironmentManager.Instance.EnvironmentType != EnvironmentType.Administration) return;
-            _nodes = new List<ItemNode>
-            {
-                new ItemNode(EdgeRecItemManager.Kind, Guid.Empty, "EdgeRec", Icon, "EdgeRec", Icon, Category.Text, true, ItemsAllowed.Many,
-                    new EdgeRecItemManager(), null, null, null, null, PlacementHint.Devices)
-                {
-                    SortKey = 1000, // after the built-in device kinds (Cameras ... Output)
-                },
-            };
+            _nodes = EdgeRecTree.Nodes();
         }
 
         public override void Close()
