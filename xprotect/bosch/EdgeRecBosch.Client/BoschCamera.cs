@@ -24,6 +24,9 @@ namespace EdgeRecBosch.Client
         private static readonly TimeSpan RangeCacheTime = TimeSpan.FromSeconds(20);
         private readonly object _rangeLock = new object();
         private readonly List<CachedRanges> _rangeCache = new List<CachedRanges>();
+        private static readonly TimeSpan LatestCacheTime = TimeSpan.FromSeconds(2);
+        private DateTime? _latest;
+        private DateTime _latestFetched = DateTime.MinValue;
         private readonly HttpClient _rcp;
 
         public BoschCamera(BoschLogin login)
@@ -102,6 +105,36 @@ namespace EdgeRecBosch.Client
         {
             int? seconds = RcpReadInt(0x024e, "T_INT"); // CONF_TIMEZONE: GMT offset + daylight saving, seconds
             if (seconds.HasValue) UtcOffset = TimeSpan.FromSeconds(seconds.Value);
+        }
+
+        /// <summary>
+        /// Where the SD card recording ends (a running recording: the newest video that can be played, some seconds behind
+        /// the present because the camera buffers before writing); null if the camera does not say. Kept for 2 s.
+        /// </summary>
+        public DateTime? LatestRecordedUtc()
+        {
+            lock (_rangeLock)
+            {
+                if (DateTime.UtcNow - _latestFetched < LatestCacheTime) return _latest;
+            }
+
+            DateTime? latest;
+            try
+            {
+                latest = GetRecordingInfo().LatestUtc;
+            }
+            catch (Exception)
+            {
+                latest = null;
+            }
+
+            lock (_rangeLock)
+            {
+                _latest = latest;
+                _latestFetched = DateTime.UtcNow;
+            }
+
+            return latest;
         }
 
         public RecordingInfo GetRecordingInfo() =>
