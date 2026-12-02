@@ -44,12 +44,19 @@ namespace EdgeRecBoschDriver
 
         protected override IDictionary<string, string> BuildHardwareSettings() => new Dictionary<string, string>();
 
-        protected override ICollection<ISetupField> BuildFields() => new List<ISetupField>();
+        protected override ICollection<ISetupField> BuildFields()
+        {
+            BoschCamera camera = Container.ConnectionManager.LastCamera;
+            return StreamSettings.BuildFields(StreamSettings.For(camera).Concat(StreamSettings.ForSub(camera)));
+        }
 
         protected override ICollection<EventDefinition> BuildHardwareEvents() => new List<EventDefinition>();
 
         protected override ICollection<DeviceDefinitionBase> BuildDevices()
         {
+            // The streams start from what the camera runs (EdgeRec's defaults are applied on connect, before this), so
+            // adding the camera changes nothing on it.
+            BoschCamera camera = Container.ConnectionManager.LastCamera;
             return new List<DeviceDefinitionBase>
             {
                 new CameraDeviceDefinition
@@ -64,14 +71,14 @@ namespace EdgeRecBoschDriver
                         {
                             DisplayName = "Edge Recording",
                             ReferenceId = Ids.VideoStream.ToString(),
-                            Settings = new Dictionary<string, string>(),
+                            Settings = StreamSettings.Current(camera, main: true),
                             RemotePlaybackSupport = true,
                         },
                         new StreamDefinition
                         {
                             DisplayName = "Live (Low Resolution)",
                             ReferenceId = Ids.SubStream.ToString(),
-                            Settings = new Dictionary<string, string>(),
+                            Settings = StreamSettings.Current(camera, main: false),
                             RemotePlaybackSupport = false,
                         },
                     },

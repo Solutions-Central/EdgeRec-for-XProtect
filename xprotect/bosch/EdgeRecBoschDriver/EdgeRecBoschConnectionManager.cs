@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Security;
+using System.Threading.Tasks;
 using EdgeRecBosch.Client;
+using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Data.Settings;
 using VideoOS.Platform.DriverFramework.Exceptions;
 using VideoOS.Platform.DriverFramework.Managers;
@@ -19,8 +22,10 @@ namespace EdgeRecBoschDriver
         private static readonly TimeSpan CheckPeriod = TimeSpan.FromSeconds(15);
         private static readonly TimeSpan RefreshPeriod = TimeSpan.FromMinutes(5);
         private readonly object _lock = new object();
+        private readonly object _applyLock = new object();
         private BoschCamera _camera;
         private bool _connected;
+        private bool _watchingSettings;
         private DateTime _lastCheck = DateTime.MinValue;
         private DateTime _lastRefresh = DateTime.MinValue;
 
@@ -73,6 +78,8 @@ namespace EdgeRecBoschDriver
                 throw new ConnectionLostException("cannot use " + uri + " as an EdgeRec Bosch camera: " + ex.Message);
             }
 
+            SetUp(camera);
+
             lock (_lock)
             {
                 _camera = camera;
@@ -82,10 +89,91 @@ namespace EdgeRecBoschDriver
                 LastCamera = camera;
             }
 
+            // Stream settings go to the camera only when XProtect reports a change (as for EdgeRec Axis): right after a
+            // recording server restart the settings manager can answer with field defaults instead of stored values.
+            if (!_watchingSettings)
+            {
+                Container.SettingsManager.OnSettingsChanged += OnSettingsChanged;
+                _watchingSettings = true;
+            }
+
             Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager),
                 "connected to {0} {1} firmware {2} on {3}: main stream {4}, sub stream {5}, SD recording {6} {7}..{8}, camera UTC offset {9} (not an error)",
                 camera.Device.Manufacturer, camera.Device.Model, camera.Device.FirmwareVersion, login.BaseUrl, camera.Main, camera.Sub,
                 Recording.Status, Recording.EarliestUtc?.ToString("o") ?? "-", Recording.LatestUtc?.ToString("o") ?? "-", camera.UtcOffset);
+        }
+
+        /// <summary>
+        /// What EdgeRec Axis gets from its camera app: EdgeRec's stream defaults on streams EdgeRec has not set up yet
+        /// (done before XProtect reads the stream values, so it shows what the camera runs), then SD card recording.
+        /// Failures are logged; the camera is still usable for live video and whatever its card holds.
+        /// </summary>
+        private static void SetUp(BoschCamera camera)
+        {
+            try
+            {
+                List<string> streams = camera.ApplyEdgeRecDefaults();
+                if (streams.Count > 0)
+                    Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "EdgeRec stream defaults applied: {0} (not an error)", string.Join("; ", streams));
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not set up the camera's streams: {0}", ex.Message);
+            }
+
+            try
+            {
+                SdRecordingReport sd = camera.EnsureSdRecording();
+                if (sd.Problem != null) Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "SD card recording: {0}", sd);
+                else Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "SD card recording: {0} (not an error)", sd);
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not set up SD card recording: {0}", ex.Message);
+            }
+        }
+
+        private void OnSettingsChanged(object sender, SettingsChangedEventArgs e)
+        {
+            string device = Ids.Camera.ToString();
+            var main = new Dictionary<string, string>(StringComparer.Ordinal);
+            var sub = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (StreamSetting s in e.Settings.OfType<StreamSetting>())
+            {
+                if (!string.Equals(s.DeviceId, device, StringComparison.OrdinalIgnoreCase)) continue;
+                if (s.StreamId == Ids.VideoStream) main[s.Key] = s.Value;
+                else if (s.StreamId == Ids.SubStream) sub[s.Key] = s.Value;
+            }
+
+            if (main.Count == 0 && sub.Count == 0) return;
+            BoschCamera camera;
+            lock (_lock) camera = _camera;
+            if (camera == null) return;
+
+            // A codec change takes the camera several seconds (and pauses its recording): not on XProtect's thread.
+            Task.Run(() =>
+            {
+                lock (_applyLock)
+                {
+                    if (main.Count > 0) ApplyStream(camera, true, main);
+                    if (sub.Count > 0) ApplyStream(camera, false, sub);
+                }
+            });
+        }
+
+        private static void ApplyStream(BoschCamera camera, bool main, Dictionary<string, string> values)
+        {
+            string text = string.Join(", ", values.Select(v => v.Key + "=" + v.Value));
+            try
+            {
+                List<string> changes = camera.ApplyStream(main, StreamSettings.Choice(camera, main, values));
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "stream settings from XProtect ({0}): {1} (not an error)",
+                    text, changes.Count == 0 ? "already in effect" : string.Join("; ", changes));
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not apply stream settings {0}: {1}", text, ex.Message);
+            }
         }
 
         public override void Close()
