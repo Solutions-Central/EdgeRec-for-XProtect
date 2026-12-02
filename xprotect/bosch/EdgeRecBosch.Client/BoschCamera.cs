@@ -110,7 +110,9 @@ namespace EdgeRecBosch.Client
         public MediaReader OpenReplay(DateTime fromUtc, bool video, bool metadata, TimeSpan timeout)
         {
             if (ReplayPath.Length == 0) throw new InvalidOperationException("the camera has no SD card recording");
-            return MediaReader.OpenReplay(Login, ReplayPath, fromUtc, video, metadata, timeout, UtcOffset);
+            // True UTC, as ONVIF says. (Recordings made under an earlier time zone setting than the camera's current one
+            // come out shifted by the difference - seen on clips from 2023-2025 - which the camera's firmware does.)
+            return MediaReader.OpenReplay(Login, ReplayPath, fromUtc, video, metadata, timeout, TimeSpan.Zero);
         }
 
         /// <summary>

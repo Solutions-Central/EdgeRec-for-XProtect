@@ -42,9 +42,9 @@ namespace EdgeRecBosch.Client
         public VideoCodec Codec { get; private set; }
 
         /// <summary>
-        /// Added to the playback start time asked for. Bosch firmware (9.80 seen) reads the ONVIF replay Range as its
-        /// LOCAL time although it is sent as UTC; its search results and frame times are true UTC. So the caller passes
-        /// the camera's UTC offset (time zone plus daylight saving) here.
+        /// Added to the playback start time asked for (diagnostics; normally zero). Bosch firmware 9.80 reads the ONVIF
+        /// replay Range as true UTC for recordings made under its current time zone setting, but recordings made under an
+        /// earlier setting come out shifted by the difference (old clips needed +1 h after the zone was set to UTC+1).
         /// </summary>
         public TimeSpan ReplayShift { get; set; }
 
