@@ -272,7 +272,10 @@ namespace EdgeRecBosch.Client
                 }
             }
 
-            if (open != null && toUtc > open.Value) ranges.Add(new TimeRange(open.Value, toUtc));
+            // A recording still running has no end yet: it reaches the camera's present, not the end of the search.
+            DateTime openEnd = DateTime.UtcNow + ClockOffset;
+            if (openEnd > toUtc) openEnd = toUtc;
+            if (open != null && openEnd > open.Value) ranges.Add(new TimeRange(open.Value, openEnd));
             return ranges;
         }
 
