@@ -19,7 +19,7 @@ namespace EdgeRec.XpCheck
             public string Name;
             public string Model;
             public string Firmware;
-            public string App = "0.8.0";
+            public string App = "0.9.1";
             public string Mode;            // continuous | people | vehicles | people_vehicles
             public double CardGb;
             public double Days;            // days of recordings on the card
@@ -36,8 +36,8 @@ namespace EdgeRec.XpCheck
         {
             new Spec { Name = "Lobby Entrance", Model = "AXIS P3267-LVE Dome Camera", Firmware = "12.11.77", Mode = "people", CardGb = 256, Days = 26, Wear = 6, Server = "RS-HQ-01", Width = 2592, Height = 1944, Peak = 38 },
             new Spec { Name = "Parking Lot North", Model = "AXIS Q1656-DLE Radar-Video Fusion Camera", Firmware = "12.11.147", Mode = "people_vehicles", CardGb = 256, Days = 19, Wear = 11, Server = "RS-HQ-01", Width = 2688, Height = 1512, Peak = 44 },
-            new Spec { Name = "Loading Dock", Model = "AXIS P1468-LE Bullet Camera", Firmware = "12.11.77", Mode = "continuous", CardGb = 512, Days = 23, Server = "RS-WH-01", Width = 3840, Height = 2160 },
-            new Spec { Name = "Front Gate", Model = "AXIS Q1656-DLE Radar-Video Fusion Camera", Firmware = "12.11.147", App = "0.7.1", Mode = "vehicles", CardGb = 256, Days = 31, Wear = 4, Server = "RS-HQ-01", Width = 2688, Height = 1512, Peak = 30 },
+            new Spec { Name = "Loading Dock", Model = "AXIS P3285-LVE Dome Camera", Firmware = "12.11.77", Mode = "continuous", CardGb = 256, Days = 23, Server = "RS-WH-01", Width = 1920, Height = 1080, Codec = "av1" },
+            new Spec { Name = "Front Gate", Model = "AXIS Q1656-DLE Radar-Video Fusion Camera", Firmware = "12.11.147", App = "0.9.0", Mode = "vehicles", CardGb = 256, Days = 31, Wear = 4, Server = "RS-HQ-01", Width = 2688, Height = 1512, Peak = 30 },
             new Spec { Name = "Warehouse Aisle 3", Model = "AXIS M3088-V Dome Camera", Firmware = "12.11.77", Mode = "people", CardGb = 128, Days = 9, FullPercent = 0.42, Server = "RS-WH-01", Width = 3840, Height = 2160, Peak = 26 },
             new Spec { Name = "Driveway South", Model = "AXIS P3267-LVE Dome Camera", Firmware = "12.11.77", Mode = "people_vehicles", CardGb = 128, Days = 24, Server = "RS-HQ-01", Width = 2592, Height = 1944, Peak = 22 },
             new Spec { Name = "Shipping Office", Model = "AXIS M3086-V Dome Camera", Firmware = "12.11.77", Mode = "continuous", CardGb = 256, Days = 29, Wear = 17, Server = "RS-WH-01", Width = 2304, Height = 1728, Codec = "h264" },
@@ -84,7 +84,7 @@ namespace EdgeRec.XpCheck
                     ["address"] = "http://192.168.20." + (10 + n) + "/",
                     ["app_version"] = spec.App,
                     ["app_status"] = "Running",
-                    ["shipped_version"] = "0.8.0",
+                    ["shipped_version"] = "0.9.1",
                     ["sd"] = new Dictionary<string, object>
                     {
                         ["total_kb"] = total / 1024,
