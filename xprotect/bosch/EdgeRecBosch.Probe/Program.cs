@@ -165,7 +165,7 @@ namespace EdgeRecBosch.Probe
             using (reader)
             using (Stream? output = outFile == null ? null : File.Create(outFile))
             {
-                int frames = 0, keys = 0, docs = 0, gaps = 0;
+                int frames = 0, keys = 0, docs = 0, gaps = 0, back = 0;
                 long bytes = 0;
                 DateTime? first = null, last = null;
                 double firstFrameMs = -1;
@@ -199,13 +199,14 @@ namespace EdgeRecBosch.Probe
 
                     if (f.AfterGap) gaps++;
                     first ??= f.Utc;
+                    if (last.HasValue && f.Utc < last.Value) back++;
                     last = f.Utc;
                     output?.Write(f.Data, 0, f.Data.Length);
                 }
 
                 double media = first.HasValue && last.HasValue ? (last.Value - first.Value).TotalSeconds : 0;
                 Console.WriteLine($"first frame after {firstFrameMs:0} ms; {frames} frames ({keys} keyframes), {bytes / 1e6:0.0} MB, {docs} metadata documents in {sw.Elapsed.TotalSeconds:0.0} s");
-                Console.WriteLine($"frame times {first:yyyy-MM-dd HH:mm:ss.fff}Z .. {last:HH:mm:ss.fff}Z ({media:0.0} s of video; {(sw.Elapsed.TotalSeconds > 0 ? media / sw.Elapsed.TotalSeconds : 0):0.0}x real time), gaps {gaps}");
+                Console.WriteLine($"frame times {first:yyyy-MM-dd HH:mm:ss.fff}Z .. {last:HH:mm:ss.fff}Z ({media:0.0} s of video; {(sw.Elapsed.TotalSeconds > 0 ? media / sw.Elapsed.TotalSeconds : 0):0.0}x real time), gaps {gaps}, out of order {back} (B-frames)");
                 Console.WriteLine("keyframes at " + string.Join(", ", keyTimes.Select(t => t.ToString("HH:mm:ss.fff"))));
                 if (!replay) Console.WriteLine($"frame time minus now: {(last.HasValue ? (last.Value - DateTime.UtcNow).TotalMilliseconds : 0):0} ms");
                 if (firstDoc != null) Console.WriteLine("first metadata document:\n" + (firstDoc.Length > 3000 ? firstDoc.Substring(0, 3000) + "..." : firstDoc));
