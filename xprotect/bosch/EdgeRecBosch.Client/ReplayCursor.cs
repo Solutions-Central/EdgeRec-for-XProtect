@@ -42,6 +42,9 @@ namespace EdgeRecBosch.Client
         /// <summary>The camera's search gives whole seconds; this close to the end of a recording, nothing is sure to follow.</summary>
         private static readonly TimeSpan EndMargin = TimeSpan.FromSeconds(1);
 
+        /// <summary>A group that ends this little before t still counts as playing at t.</summary>
+        private static readonly TimeSpan PlayingTolerance = TimeSpan.FromSeconds(2);
+
         /// <summary>A frame this much older than the one before it is the camera starting over from its oldest recording.</summary>
         private static readonly TimeSpan WrapTolerance = TimeSpan.FromSeconds(1);
         private readonly BoschCamera _camera;
@@ -131,8 +134,18 @@ namespace EdgeRecBosch.Client
         /// <summary>The group playing at t, else the first one after t.</summary>
         public FrameGroup? AtOrAfter(DateTime t)
         {
+            // Well after the end of the recording (playing forward from "now", say) the search alone says there is
+            // nothing: no need to open the stream (seconds) to find that out.
+            LastError = null;
+            bool nearCurrent = Current != null && Current.StartUtc <= t && t - Current.StartUtc < ReadAheadLimit;
+            if (!nearCurrent && !_atEnd && !HasDataFrom(t))
+            {
+                TimeRange? last = LastRangeEndingBy(t);
+                if (last == null || last.EndUtc + EndMargin < t - PlayingTolerance) return null;
+            }
+
             FrameGroup? g = AtOrBefore(t);
-            if (g != null && (_pending == null || _pending.Utc > t) && g.EndUtc >= t.AddSeconds(-2)) return g;
+            if (g != null && (_pending == null || _pending.Utc > t) && g.EndUtc >= t - PlayingTolerance) return g;
             return After(t);
         }
 
