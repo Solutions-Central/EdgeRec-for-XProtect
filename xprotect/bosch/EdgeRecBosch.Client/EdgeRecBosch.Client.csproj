@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Talks to a Bosch camera over HTTPS only: ONVIF (device, media2, search, replay, recording), Bosch RCP+ over CGI,
+       and RTSP tunnelled through HTTPS for live video, SD card playback and metadata. Bosch cameras run no third-party
+       code, so the camera's own SD recording is the recorder.
+       No Milestone dependency, so it can be tested against a camera from any OS. -->
+  <PropertyGroup>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <RootNamespace>EdgeRecBosch.Client</RootNamespace>
+  </PropertyGroup>
+
+</Project>
