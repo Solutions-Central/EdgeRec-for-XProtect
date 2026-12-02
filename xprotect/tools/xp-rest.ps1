@@ -28,7 +28,7 @@ switch ($Action) {
   'drivers' {
     $drivers = (Api GET "recordingServers/$($rs.id)/hardwareDrivers").array
     "drivers: $($drivers.Count)"
-    $drivers | Where-Object { $_.displayName -match 'EdgeRec Axis|MIP' -or $_.driverType -match 'MIP' } |
+    $drivers | Where-Object { $_.displayName -match 'EdgeRec|MIP' -or $_.driverType -match 'MIP' } |
       ForEach-Object { "  {0} | number {1} | group {2} | id {3}" -f $_.displayName, $_.number, $_.groupName, $_.id }
   }
   'hardware' {

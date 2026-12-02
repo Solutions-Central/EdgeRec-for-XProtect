@@ -113,7 +113,7 @@ namespace EdgeRecBoschDriver
                     break;
             }
 
-            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {g?.ToString() ?? "none"} (seeks {s.Cursor.Seeks})");
+            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {g?.ToString() ?? "none"} (seeks {s.Cursor.Seeks}{(s.Cursor.LastError == null ? string.Empty : "; " + s.Cursor.LastError)})");
             s.Current = g;
             return g != null;
         }

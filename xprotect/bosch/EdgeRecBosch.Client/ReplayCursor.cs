@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
 using System.Linq;
 
 namespace EdgeRecBosch.Client
@@ -25,16 +27,28 @@ namespace EdgeRecBosch.Client
     /// SD card playback by groups over the camera's replay stream. Reading on from the current group just keeps reading
     /// the stream (fast); any other move seeks the open session (about half a second), and the session itself is opened
     /// on first use (several seconds on Bosch cameras). One cursor per XProtect playback session; not thread safe.
+    /// <para>
+    /// The end of the recording needs care (Bosch firmware 9.80 seen): asked to play from a time after it, the camera
+    /// sends nothing at all, and playing on past it, the camera goes on from its OLDEST recording. So the cursor never
+    /// seeks to where the camera's search shows nothing ahead, and treats time going backwards as the end.
+    /// </para>
     /// </summary>
     public sealed class ReplayCursor : IDisposable
     {
         /// <summary>Reading on is cheaper than seeking for targets this far ahead of the current group.</summary>
         private static readonly TimeSpan ReadAheadLimit = TimeSpan.FromSeconds(40);
         private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
+
+        /// <summary>The camera's search gives whole seconds; this close to the end of a recording, nothing is sure to follow.</summary>
+        private static readonly TimeSpan EndMargin = TimeSpan.FromSeconds(1);
+
+        /// <summary>A frame this much older than the one before it is the camera starting over from its oldest recording.</summary>
+        private static readonly TimeSpan WrapTolerance = TimeSpan.FromSeconds(1);
         private readonly BoschCamera _camera;
         private readonly bool _metadata;
         private MediaReader? _reader;
         private MediaFrame? _pending;
+        private DateTime? _lastUtc;
         private bool _ended;
 
         public ReplayCursor(BoschCamera camera, bool metadata)
@@ -51,6 +65,9 @@ namespace EdgeRecBosch.Client
         /// <summary>Seeks done and sessions opened (diagnostics).</summary>
         public int Seeks { get; private set; }
 
+        /// <summary>Why the last read gave up early, if it did (diagnostics).</summary>
+        public string? LastError { get; private set; }
+
         public void Dispose()
         {
             _reader?.Dispose();
@@ -66,19 +83,21 @@ namespace EdgeRecBosch.Client
                 return Current;
             }
 
-            SeekTo(t);
-            if (Current != null && Current.StartUtc <= t)
+            if (HasDataFrom(t))
             {
-                while (_pending != null && _pending.Utc <= t && !_ended) ReadOn();
-                return Current;
+                SeekTo(t);
+                if (Current != null && Current.StartUtc <= t)
+                {
+                    while (_pending != null && _pending.Utc <= t && !_ended) ReadOn();
+                    return Current;
+                }
             }
 
-            // t is in a gap (the camera went on to the next recording): go to the end of the previous one. The search
-            // gives whole seconds (a recording starting at 12.814 is listed from 12), so the previous recording is the
-            // last one that ENDS by t, not the last one that starts before it.
-            TimeRange? before = _camera.GetRanges(t - TimeSpan.FromDays(1), t).LastOrDefault(r => r.EndUtc <= t);
+            // t is in a gap (the camera went on to the next recording) or after the last one: go to the end of the
+            // recording before t.
+            TimeRange? before = LastRangeEndingBy(t);
             if (before == null) return null;
-            SeekTo(before.EndUtc - TimeSpan.FromSeconds(1));
+            SeekTo(before.EndUtc - EndMargin);
             if (Current == null || Current.StartUtc > t) return null;
             while (_pending != null && _pending.Utc <= t && !_ended) ReadOn();
             return Current;
@@ -89,6 +108,7 @@ namespace EdgeRecBosch.Client
         {
             if (Current == null || Current.StartUtc > t || t - Current.StartUtc >= ReadAheadLimit)
             {
+                if (!HasDataFrom(t)) return null;
                 SeekTo(t);
                 if (Current != null && Current.StartUtc > t) return Current;
             }
@@ -112,10 +132,54 @@ namespace EdgeRecBosch.Client
         /// <summary>The last group that starts before t.</summary>
         public FrameGroup? Before(DateTime t) => AtOrBefore(t.AddTicks(-TimeSpan.TicksPerMillisecond));
 
+        /// <summary>
+        /// Whether the camera has recorded anything after t (by more than the search's rounding). Seeking to where it
+        /// has not makes the camera send nothing at all.
+        /// </summary>
+        private bool HasDataFrom(DateTime t)
+        {
+            if (_camera.GetRanges(t, t + TimeSpan.FromDays(1)).Any(r => r.EndUtc > t + EndMargin)) return true;
+
+            // Nothing within a day: there may still be a later recording, which the camera skips to by itself.
+            DateTime? latest = Latest();
+            return latest == null || latest.Value > t + EndMargin;
+        }
+
+        /// <summary>
+        /// The last recording that ends by t. The search gives whole seconds (a recording starting at 12.814 is listed
+        /// from 12), so it is the last one that ENDS by t, not the last one that starts before it.
+        /// </summary>
+        private TimeRange? LastRangeEndingBy(DateTime t)
+        {
+            TimeRange? r = _camera.GetRanges(t - TimeSpan.FromDays(1), t).LastOrDefault(x => x.EndUtc <= t);
+            if (r != null) return r;
+
+            // Nothing within a day before t: either everything ended long before t (then the recording's latest time
+            // says where), or there is a long gap in the middle of it.
+            DateTime? latest = Latest();
+            if (latest == null) return null;
+            if (latest.Value <= t) return _camera.GetRanges(latest.Value - TimeSpan.FromDays(1), latest.Value + TimeSpan.FromMinutes(1)).LastOrDefault(x => x.EndUtc <= t);
+            return _camera.GetRanges(t - TimeSpan.FromDays(30), t).LastOrDefault(x => x.EndUtc <= t);
+        }
+
+        /// <summary>The end of the camera's recording; null if the camera does not say.</summary>
+        private DateTime? Latest()
+        {
+            try
+            {
+                return _camera.GetRecordingInfo().LatestUtc;
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
         private void SeekTo(DateTime t)
         {
             Seeks++;
             _pending = null;
+            _lastUtc = null;
             _ended = false;
             Current = null;
             try
@@ -150,25 +214,24 @@ namespace EdgeRecBosch.Client
 
         private FrameGroup? ReadGroup()
         {
-            MediaReader reader = _reader ?? throw new InvalidOperationException("no playback session");
             MediaFrame? first = _pending;
             _pending = null;
             if (_metadata)
             {
-                first ??= reader.Next();
+                first ??= NextFrame();
                 if (first == null) return null;
-                _pending = reader.Next();
+                _pending = NextFrame();
                 return new FrameGroup(new List<MediaFrame> { first });
             }
 
             // Video: start at a keyframe (frames before the first one cannot be decoded).
-            first ??= reader.Next();
-            while (first != null && (first.Kind != MediaKind.Video || !first.IsKey)) first = reader.Next();
+            first ??= NextFrame();
+            while (first != null && (first.Kind != MediaKind.Video || !first.IsKey)) first = NextFrame();
             if (first == null) return null;
             var frames = new List<MediaFrame> { first };
             while (true)
             {
-                MediaFrame? f = reader.Next();
+                MediaFrame? f = NextFrame();
                 if (f == null) break;
                 if (f.Kind != MediaKind.Video) continue;
                 if (f.IsKey || f.AfterGap)
@@ -181,6 +244,44 @@ namespace EdgeRecBosch.Client
             }
 
             return new FrameGroup(frames);
+        }
+
+        /// <summary>
+        /// The next frame of the stream; null (and the stream ended) when the camera ends it, starts over from its oldest
+        /// recording, or stops sending (then the session is closed; the next move opens a new one).
+        /// </summary>
+        private MediaFrame? NextFrame()
+        {
+            if (_ended || _reader == null) return null;
+            MediaFrame? f;
+            try
+            {
+                f = _reader.Next();
+            }
+            catch (IOException ex)
+            {
+                LastError = "the camera stopped sending: " + ex.Message;
+                _reader.Dispose();
+                _reader = null;
+                _ended = true;
+                return null;
+            }
+
+            if (f == null)
+            {
+                _ended = true;
+                return null;
+            }
+
+            if (_lastUtc.HasValue && f.Utc < _lastUtc.Value - WrapTolerance)
+            {
+                LastError = "end of the recording (the camera went on from " + f.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + ")";
+                _ended = true;
+                return null;
+            }
+
+            _lastUtc = f.Utc;
+            return f;
         }
     }
 }

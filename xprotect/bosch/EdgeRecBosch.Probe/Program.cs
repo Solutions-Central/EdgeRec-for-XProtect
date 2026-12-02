@@ -213,7 +213,7 @@ namespace EdgeRecBosch.Probe
             {
                 sw.Restart();
                 FrameGroup? g = move();
-                Console.WriteLine($"  {what,-34} -> {(g == null ? "none" : g.ToString()),-30} next {cursor.NextStartUtc:HH:mm:ss.fff}  {sw.ElapsedMilliseconds,5} ms  seeks {cursor.Seeks}");
+                Console.WriteLine($"  {what,-34} -> {(g == null ? "none" : g.ToString()),-30} next {cursor.NextStartUtc:HH:mm:ss.fff}  {sw.ElapsedMilliseconds,5} ms  seeks {cursor.Seeks}{(g == null && cursor.LastError != null ? "  (" + cursor.LastError + ")" : string.Empty)}");
             }
 
             Step("AtOrBefore " + t.ToString("HH:mm:ss.fff"), () => cursor.AtOrBefore(t));
