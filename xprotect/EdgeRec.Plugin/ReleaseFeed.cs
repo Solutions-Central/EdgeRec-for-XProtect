@@ -26,12 +26,12 @@ namespace EdgeRec.Plugin
     }
 
     /// <summary>
-    /// Releases of EdgeRec for XProtect on GitHub (github.com/Solutions-Central/XProtect-EdgeRec). The Management Client downloads
+    /// Releases of EdgeRec for XProtect on GitHub (github.com/Solutions-Central/EdgeRec-for-XProtect). The Management Client downloads
     /// from here and hands the package to the recording servers, which may have no internet access.
     /// </summary>
     public static class ReleaseFeed
     {
-        public const string Repository = "Solutions-Central/XProtect-EdgeRec";
+        public const string Repository = "Solutions-Central/EdgeRec-for-XProtect";
 
         private static readonly Regex PackageFile = new Regex(@"^(?:EdgeRec_for_XProtect|XProtect_EdgeRec_Axis)_(\d+)_(\d+)_(\d+)_aarch64\.eap$", RegexOptions.IgnoreCase);
 

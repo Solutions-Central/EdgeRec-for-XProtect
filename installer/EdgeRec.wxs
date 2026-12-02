@@ -21,7 +21,7 @@
          restart the administrator chooses (msiexec then reports 3010). -->
     <Property Id="REBOOT" Value="ReallySuppress" />
     <MediaTemplate EmbedCab="yes" />
-    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Solutions-Central/XProtect-EdgeRec" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/Solutions-Central/EdgeRec-for-XProtect" />
 
     <!-- What XProtect has on this computer. -->
     <Property Id="RECORDINGSERVER">
