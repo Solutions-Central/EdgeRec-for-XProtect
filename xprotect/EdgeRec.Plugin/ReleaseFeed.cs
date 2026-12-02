@@ -35,9 +35,16 @@ namespace EdgeRec.Plugin
 
         private static readonly Regex PackageFile = new Regex(@"^(?:EdgeRec_for_XProtect|XProtect_EdgeRec_Axis)_(\d+)_(\d+)_(\d+)_aarch64\.eap$", RegexOptions.IgnoreCase);
 
+        /// <summary>
+        /// A release that <see cref="Latest"/> returns instead of asking GitHub: for screenshots with sample data
+        /// (EdgeRec.XpCheck ui --demo). Never set in the Management Client.
+        /// </summary>
+        public static Release Fixed { get; set; }
+
         /// <summary>The latest release that has a camera app package.</summary>
         public static Release Latest()
         {
+            if (Fixed != null) return Fixed;
             using (HttpClient http = NewClient())
             {
                 string text = http.GetStringAsync("https://api.github.com/repos/" + Repository + "/releases/latest").GetAwaiter().GetResult();

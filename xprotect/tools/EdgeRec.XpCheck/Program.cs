@@ -259,6 +259,7 @@ namespace EdgeRec.XpCheck
         {
             System.IO.Directory.CreateDirectory(folder);
             EdgeRec.Plugin.FleetSnapshot snapshot = demo ? Demo.Fleet() : EdgeRec.Plugin.Fleet.Load(null, true);
+            if (demo) EdgeRec.Plugin.ReleaseFeed.Fixed = Demo.Release();
             try
             {
                 EdgeRec.Plugin.Updater.Latest(EdgeRec.Plugin.EdgeRecProduct.Axis, false);

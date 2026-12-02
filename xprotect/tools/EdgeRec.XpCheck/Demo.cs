@@ -44,6 +44,17 @@ namespace EdgeRec.XpCheck
             new Spec { Name = "Rear Exit", Model = "AXIS P3268-LVE Dome Camera", Firmware = "12.11.77", Mode = "people_vehicles", CardGb = 128, Days = 33, Wear = 92, Server = "RS-HQ-01", Width = 3840, Height = 2160, Peak = 12 },
         };
 
+        /// <summary>The latest release as the sample site sees it: the camera app its cameras run.</summary>
+        public static Release Release() => new Release
+        {
+            Tag = "v0.10.0",
+            Version = new Version(0, 9, 1),
+            PageUrl = "https://github.com/" + ReleaseFeed.Repository + "/releases/tag/v0.10.0",
+            PackageName = "EdgeRec_for_XProtect_0_9_1_aarch64.eap",
+            PackageUrl = string.Empty,
+            Published = DateTime.Now.Date.AddDays(-2).AddHours(10),
+        };
+
         public static FleetSnapshot Fleet()
         {
             var cams = new List<CameraStatus>();
