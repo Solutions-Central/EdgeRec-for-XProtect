@@ -79,7 +79,7 @@ namespace EdgeRec.Plugin.Views
             if (_kind.Storage) Storage(h);
             if (_kind.History) History(h);
             if (_kind.Health) Health(h);
-            h.Append("<footer><span>XProtect EdgeRec · Management Client Plug-in ").Append(E(typeof(ReportWriter).Assembly.GetName().Version.ToString(3))).Append("</span>");
+            h.Append("<footer><span>EdgeRec for XProtect · Management Client Plug-in ").Append(E(typeof(ReportWriter).Assembly.GetName().Version.ToString(3))).Append("</span>");
             h.Append("<span>Times are local to the computer that created the report.</span></footer></main></body></html>");
             return h.ToString();
         }

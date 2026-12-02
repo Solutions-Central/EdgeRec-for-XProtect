@@ -1,5 +1,5 @@
 param([string]$Out = 'dist')
-# Builds the XProtect EdgeRec MSI on Windows: the EdgeRec drivers, the EdgeRec plug-in and the installer. Needs the .NET
+# Builds the EdgeRec for XProtect MSI on Windows: the EdgeRec drivers, the EdgeRec plug-in and the installer. Needs the .NET
 # SDK, WiX 5 (dotnet tool install --global wix --version 5.0.2; wix extension add -g WixToolset.UI.wixext/5.0.2
 # WixToolset.Util.wixext/5.0.2) and each camera family's app package in cameras\<family>\build (built by its build.sh;
 # the GitHub workflow does both). The version is the suite's, from VERSION; each camera app has its own.
@@ -13,7 +13,7 @@ function Get-CameraApp([string]$Family, [string]$Pattern) {
   $app
 }
 
-$axisApp = Get-CameraApp 'axis' 'XProtect_EdgeRec_Axis_*_aarch64.eap'
+$axisApp = Get-CameraApp 'axis' 'EdgeRec_for_XProtect_*_aarch64.eap'
 
 foreach ($project in 'axis\EdgeRecAxisDriver', 'EdgeRec.Plugin') {
   dotnet build (Join-Path $root "xprotect\$project") -c Release -nologo -v quiet "-p:Version=$version"
@@ -22,7 +22,7 @@ foreach ($project in 'axis\EdgeRecAxisDriver', 'EdgeRec.Plugin') {
 
 $dist = Join-Path $root $Out
 New-Item -ItemType Directory -Force $dist | Out-Null
-$msi = Join-Path $dist "XProtect-EdgeRec-$version.msi"
+$msi = Join-Path $dist "EdgeRec-for-XProtect-$version.msi"
 wix build (Join-Path $PSScriptRoot 'EdgeRec.wxs') -arch x64 -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext -o $msi `
   -d "Version=$version" `
   -d "AxisDriverDir=$(Join-Path $root 'xprotect\axis\EdgeRecAxisDriver\bin\Release\net48')" `

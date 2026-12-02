@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  XProtect EdgeRec installer (WiX 5). One MSI for every XProtect computer and every EdgeRec camera family: it looks at
+  EdgeRec for XProtect installer (WiX 5), by Solutions Central. One MSI for every XProtect computer and every EdgeRec camera family: it looks at
   what XProtect has installed on the computer and installs only the parts it needs.
     Recording Server  -> the EdgeRec drivers (EdgeRec Axis: MIPDrivers\EdgeRecAxis), each with the camera app it
                          installs on cameras; the Recording Server is stopped while the files change and started again.
@@ -8,14 +8,14 @@
     Management Client -> the same plug-in, for Devices > EdgeRec (restart the Management Client to see it).
     Management Server -> this installer on the Management Server's administrator download page, at the bottom, so the
                          other computers can download it from there (DownloadPage.ps1).
-  It upgrades "XProtect EdgeRec Axis" (0.7) in place: same upgrade code.
+  It upgrades earlier versions in place (same upgrade code): "XProtect EdgeRec" 0.8-0.9 and "XProtect EdgeRec Axis" 0.7.
   Build: installer\build-msi.ps1.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="XProtect EdgeRec" Manufacturer="Solutions Central" Version="$(var.Version)"
+  <Package Name="EdgeRec for XProtect" Manufacturer="Solutions Central" Version="$(var.Version)"
            UpgradeCode="3f0a7c52-9b1e-4d2a-8c6f-5e4b2a1d9c73" Scope="perMachine" Compressed="yes" InstallerVersion="500">
-    <SummaryInformation Description="XProtect EdgeRec: recording on the cameras' SD cards for XProtect" />
+    <SummaryInformation Description="EdgeRec for XProtect: recording on the cameras' SD cards" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <!-- Never restart the computer: these are XProtect servers. A file that is still locked is replaced at the next
          restart the administrator chooses (msiexec then reports 3010). -->
@@ -40,8 +40,8 @@
             Message="This computer has no XProtect Management Server, Recording Server, Event Server or Management Client, so there is nothing for [ProductName] to install here. Run this installer on the computers that have them." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
-      <Directory Id="EdgeRecVendorDir" Name="EdgeRec">
-        <Directory Id="EdgeRecDir" Name="XProtect EdgeRec" />
+      <Directory Id="EdgeRecVendorDir" Name="Solutions Central">
+        <Directory Id="EdgeRecDir" Name="EdgeRec for XProtect" />
       </Directory>
       <Directory Id="MilestoneDir" Name="Milestone">
         <Directory Id="MipDriversDir" Name="MIPDrivers">
@@ -84,7 +84,7 @@
       </Component>
       <!-- Only where the Event Server runs: it loads plug-ins when it starts. -->
       <Component Id="EventServerRestart" Condition="EVENTSERVER" Bitness="always64">
-        <RegistryValue Root="HKLM" Key="SOFTWARE\EdgeRec\XProtect EdgeRec" Name="EventServerPlugin" Value="1" Type="integer" KeyPath="yes" />
+        <RegistryValue Root="HKLM" Key="SOFTWARE\Solutions Central\EdgeRec for XProtect" Name="EventServerPlugin" Value="1" Type="integer" KeyPath="yes" />
         <ServiceControl Id="EventServer" Name="MilestoneEventServerService" Stop="both" Start="both" Wait="yes" />
       </Component>
     </ComponentGroup>

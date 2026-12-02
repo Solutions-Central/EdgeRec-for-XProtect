@@ -10,7 +10,7 @@ using VideoOS.Platform.DriverFramework.Utilities;
 namespace EdgeRecAxisDriver
 {
     /// <summary>
-    /// Puts EdgeRec Axis on the camera. The driver ships the app package (XProtect_EdgeRec_Axis_&lt;version&gt;_&lt;arch&gt;.eap
+    /// Puts EdgeRec Axis on the camera. The driver ships the app package (EdgeRec_for_XProtect_&lt;version&gt;_&lt;arch&gt;.eap; before 0.10, XProtect_EdgeRec_Axis_...
     /// next to EdgeRecAxisDriver.dll). On every connect: if the camera does not have the app, or has an older version,
     /// the package is installed (an upgrade keeps the app's saved settings and recordings); if the app is stopped, it is
     /// started. Uses the camera's VAPIX Application API with the hardware's login, which must be an administrator.
@@ -24,7 +24,7 @@ namespace EdgeRecAxisDriver
         private static readonly TimeSpan ApiWait = TimeSpan.FromSeconds(60);
 
         private static readonly Regex PackageFile =
-            new Regex(@"^XProtect_EdgeRec_Axis_(\d+)_(\d+)_(\d+)_([A-Za-z0-9]+)\.eap$", RegexOptions.IgnoreCase);
+            new Regex(@"^(?:EdgeRec_for_XProtect|XProtect_EdgeRec_Axis)_(\d+)_(\d+)_(\d+)_([A-Za-z0-9]+)\.eap$", RegexOptions.IgnoreCase);
 
         /// <summary>Makes sure the camera runs EdgeRec Axis, at least the version shipped with the driver.</summary>
         public static void Ensure(EdgeRecAxisClient client)

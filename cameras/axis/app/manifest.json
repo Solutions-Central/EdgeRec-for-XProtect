@@ -9,7 +9,7 @@
     },
     "acapPackageConf": {
         "setup": {
-            "friendlyName": "XProtect EdgeRec Axis",
+            "friendlyName": "EdgeRec for XProtect",
             "appName": "edgerec_axis",
             "vendor": "Solutions Central",
             "vendorId": "1234567890",

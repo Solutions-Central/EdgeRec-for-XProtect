@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!-- MIP Driver Framework driver: the camera is the recorder. Deploy EdgeRecAxisDriver.def, EdgeRecAxisDriver.dll,
-       EdgeRecAxis.Client.dll, XpMetadata.Core.dll and the XProtect_EdgeRec_Axis_*.eap camera app to %ProgramFiles%\Milestone\MIPDrivers\EdgeRecAxis\ on the recording server.
+       EdgeRecAxis.Client.dll, XpMetadata.Core.dll and the EdgeRec_for_XProtect_*.eap camera app to %ProgramFiles%\Milestone\MIPDrivers\EdgeRecAxis\ on the recording server.
        The Milestone assemblies come from the recording server itself, so they are not copied to the output. -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>
@@ -28,7 +28,7 @@
   <ItemGroup>
     <None Update="EdgeRecAxisDriver.def" CopyToOutputDirectory="PreserveNewest" />
     <!-- The camera app the driver installs (built by cameras/axis/build.sh); deployed next to the driver. -->
-    <None Include="..\..\..\cameras\axis\build\XProtect_EdgeRec_Axis_*.eap" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\..\cameras\axis\build\EdgeRec_for_XProtect_*.eap" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

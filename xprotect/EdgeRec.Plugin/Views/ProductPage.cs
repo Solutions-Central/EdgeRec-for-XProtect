@@ -209,7 +209,7 @@ namespace EdgeRec.Plugin.Views
                     behind == 0 ? HealthLevel.Good : (HealthLevel?)null, behind > 0);
             }
 
-            string suite = release?.Tag == null ? null : "XProtect EdgeRec " + release.Tag.TrimStart('v');
+            string suite = release?.Tag == null ? null : "EdgeRec for XProtect " + release.Tag.TrimStart('v');
             string latestValue = release != null ? release.Version + (suite != null ? " · in " + suite : string.Empty) : _checking ? "Checking…" : "Unknown";
             string latestDetail = release != null
                 ? (release.Published != null ? release.Published.Value.ToString("MMMM d, yyyy") + " · " : string.Empty) + "github.com/" + ReleaseFeed.Repository
@@ -346,7 +346,7 @@ namespace EdgeRec.Plugin.Views
     internal sealed class UpdatesCard : Card
     {
         private const string Heading = "Camera App Updates";
-        private const string Text1 = "Updates come from the XProtect EdgeRec releases on GitHub and go to the cameras through the recording servers.";
+        private const string Text1 = "Updates come from the EdgeRec for XProtect releases on GitHub and go to the cameras through the recording servers.";
         private List<(string Label, string Value, string Detail)> _facts = new List<(string, string, string)>();
 
         public UpdatesCard()

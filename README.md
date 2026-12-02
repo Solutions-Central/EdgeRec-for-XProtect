@@ -1,6 +1,6 @@
-# XProtect EdgeRec
+# EdgeRec for XProtect
 
-A Solutions Central solution.
+A Solutions Central solution. Not a Milestone Systems product.
 
 EdgeRec provides on camera SD Card recording to save server hardware resources that would have otherwise been needed for motion detection and video storage.
 
@@ -12,7 +12,7 @@ camera, and records only the metadata (for metadata search). No video is stored 
 
 | Family | Status | Camera Side |
 |--------|--------|-------------|
-| **EdgeRec Axis** | Available | Camera app (ACAP) for AXIS OS 12, ARTPEC-8/9 (aarch64), shown on the camera as "XProtect EdgeRec Axis" |
+| **EdgeRec Axis** | Available | Camera app (ACAP) for AXIS OS 12, ARTPEC-8/9 (aarch64), shown on the camera as "EdgeRec for XProtect" |
 | Others to follow | | |
 
 Every family uses the same XProtect plug-in, the same Management Client pages and the same single installer; each has
@@ -20,7 +20,7 @@ its own XProtect driver and camera app.
 
 ## Installing
 
-XProtect EdgeRec is a single installer per server: download **`XProtect-EdgeRec-<version>.msi`** from
+EdgeRec for XProtect is a single installer per server: download **`EdgeRec-for-XProtect-<version>.msi`** from
 [Releases](../../releases) and run it on each XProtect server and Management Client computer. It looks at what XProtect
 has on the computer and installs only what that computer needs (it never restarts the computer). Install it on the
 Management Server first: it adds itself to the bottom of the Management Server's administrator download page
@@ -34,7 +34,7 @@ computers can download it.
 | Event Server | the EdgeRec plug-in (sets up newly added cameras) | restarts the Event Server |
 | Management Client | the EdgeRec plug-in (Devices → EdgeRec) | restart the Management Client to see it |
 
-It upgrades XProtect EdgeRec Axis 0.7 in place.
+It upgrades earlier versions in place (XProtect EdgeRec 0.8-0.9, XProtect EdgeRec Axis 0.7).
 
 **Adding Axis cameras:** Management Client → Add Hardware → Manual → driver **EdgeRec Axis** (group EdgeRec), with an
 administrator login of the camera. The driver installs the camera app; the plug-in sets the camera up (no recording on
@@ -65,7 +65,7 @@ To update the XProtect side, run the newer MSI.
 | `xprotect/axis/` | EdgeRec Axis on the XProtect side: `EdgeRecAxisDriver` (MIP Driver Framework), `EdgeRecAxis.Client` (camera API client), `EdgeRecAxis.Probe` (test tool) |
 | `xprotect/tools/` | `EdgeRec.XpCheck` (checks a site through the MIP SDK; renders the Management Client pages), install and configuration scripts |
 | `xprotect/lib/` | Compiled `XpMetadata.Core` (used when `../xp-metadata` is not checked out next to this repository) |
-| `installer/` | The XProtect EdgeRec single installer (WiX 5) and `DownloadPage.ps1`, which puts it on the Management Server's download page |
+| `installer/` | The EdgeRec for XProtect single installer (WiX 5) and `DownloadPage.ps1`, which puts it on the Management Server's download page |
 | `docs/FORMAT.md` | The EdgeRec camera API and recording format every camera app implements |
 | `VERSION` | The suite version (each camera app has its own) |
 
@@ -76,7 +76,7 @@ EdgeRec Axis uses Axis's ACAP SDK in Docker), then the drivers, the plug-in and 
 `vX.Y.Z` that matches `VERSION` publishes a release; `vX.Y.Z-rc.1` publishes a pre-release, which the update button
 ignores.
 
-By hand: `cameras/axis/build.sh` (Linux with Docker) → `cameras/axis/build/XProtect_EdgeRec_Axis_<version>_aarch64.eap`,
+By hand: `cameras/axis/build.sh` (Linux with Docker) → `cameras/axis/build/EdgeRec_for_XProtect_<version>_aarch64.eap`,
 then on Windows with the .NET SDK and WiX 5: `installer\build-msi.ps1` → `dist\`.
 
 **Adding a Camera Family:** a camera app under `cameras/<family>/` that implements [docs/FORMAT.md](docs/FORMAT.md), a

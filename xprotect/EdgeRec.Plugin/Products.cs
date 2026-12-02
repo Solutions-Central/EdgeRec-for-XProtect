@@ -19,8 +19,8 @@ namespace EdgeRec.Plugin
             DriverId = EdgeRecAxisProfile.DriverId,
             CommandPrefix = "EdgeRecAxis",
             FirmwareName = "AXIS OS",
-            AppName = "XProtect EdgeRec Axis",
-            Description = "Axis cameras recording to their SD cards with the XProtect EdgeRec Axis camera app.",
+            AppName = "EdgeRec for XProtect",
+            Description = "Axis cameras recording to their SD cards with the EdgeRec for XProtect camera app.",
             ReleasesUrl = "https://github.com/" + ReleaseFeed.Repository + "/releases",
         };
 

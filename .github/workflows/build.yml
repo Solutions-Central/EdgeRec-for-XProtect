@@ -82,4 +82,4 @@ jobs:
           $notes = (Get-Content installer/release-notes.md -Raw).Replace('{version}', $tag.TrimStart('v'))
           Set-Content -Path release-notes.md -Value $notes -Encoding utf8
           $extra = @(); if ($tag -match '-') { $extra += '--prerelease' }
-          gh release create $tag @files --title "XProtect EdgeRec $($tag.TrimStart('v'))" --notes-file release-notes.md @extra
+          gh release create $tag @files --title "EdgeRec for XProtect $($tag.TrimStart('v'))" --notes-file release-notes.md @extra

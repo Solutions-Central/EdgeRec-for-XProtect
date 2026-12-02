@@ -2,7 +2,7 @@
 
   <!-- The EdgeRec plug-in, for every EdgeRec camera family: Event Server (gives new EdgeRec cameras their XProtect
        settings, Smart Client profile defaults) and Management Client (Devices > EdgeRec: overview, products with camera
-       app updates from the GitHub releases, camera pages, reports). Installed by the XProtect EdgeRec MSI to
+       app updates from the GitHub releases, camera pages, reports). Installed by the EdgeRec for XProtect MSI to
        %ProgramFiles%\Milestone\MIPPlugins\EdgeRec. -->
   <PropertyGroup>
     <TargetFramework>net48</TargetFramework>

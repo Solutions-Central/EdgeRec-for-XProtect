@@ -1,4 +1,4 @@
-**Install:** XProtect EdgeRec is a single installer per server. Download `XProtect-EdgeRec-{version}.msi` and run it on each XProtect server and Management Client computer, starting with the Management Server. It installs only what each computer needs, and it upgrades earlier versions in place:
+**Install:** EdgeRec for XProtect is a single installer per server. Download `EdgeRec-for-XProtect-{version}.msi` and run it on each XProtect server and Management Client computer, starting with the Management Server. It installs only what each computer needs, and it upgrades earlier versions in place:
 
 - Management Server: puts the installer at the bottom of the administrator download page (`http://<management server>/installation/admin/`), so the other computers can download it from there.
 - Recording Server: the EdgeRec drivers (EdgeRec Axis), each with the camera app it installs on cameras (the Recording Server restarts).
@@ -11,4 +11,4 @@
 
 **Update Cameras:** EdgeRec Axis → Check for Updates → Update Selected or Update All. Settings and recordings on the cameras are kept.
 
-`XProtect_EdgeRec_Axis_<app version>_aarch64.eap` is the Axis camera app on its own (AXIS OS 12, ARTPEC-8/9). The installer and the update button use it; you do not need to download it.
+`EdgeRec_for_XProtect_<app version>_aarch64.eap` is the Axis camera app on its own (AXIS OS 12, ARTPEC-8/9). The installer and the update button use it; you do not need to download it.
