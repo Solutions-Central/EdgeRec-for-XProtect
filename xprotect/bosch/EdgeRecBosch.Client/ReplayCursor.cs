@@ -51,6 +51,9 @@ namespace EdgeRecBosch.Client
         private DateTime? _lastUtc;
         private bool _ended;
 
+        /// <summary>The stream ran into the end of the recording: nothing follows Current.</summary>
+        private bool _atEnd;
+
         public ReplayCursor(BoschCamera camera, bool metadata)
         {
             _camera = camera;
@@ -78,6 +81,7 @@ namespace EdgeRecBosch.Client
         public FrameGroup? AtOrBefore(DateTime t)
         {
             LastError = null;
+            if (_atEnd && Current != null && Current.StartUtc <= t) return Current;
             if (Current != null && Current.StartUtc <= t && t - Current.StartUtc < ReadAheadLimit)
             {
                 while (_pending != null && _pending.Utc <= t && !_ended) ReadOn();
@@ -108,6 +112,7 @@ namespace EdgeRecBosch.Client
         public FrameGroup? After(DateTime t)
         {
             LastError = null;
+            if (_atEnd && Current != null && Current.StartUtc <= t) return null;
             if (Current == null || Current.StartUtc > t || t - Current.StartUtc >= ReadAheadLimit)
             {
                 if (!HasDataFrom(t)) return null;
@@ -183,6 +188,7 @@ namespace EdgeRecBosch.Client
             _pending = null;
             _lastUtc = null;
             _ended = false;
+            _atEnd = false;
             Current = null;
             try
             {
@@ -269,6 +275,7 @@ namespace EdgeRecBosch.Client
             if (f == null) return EndOfStream("the camera ended the stream");
             if (_lastUtc.HasValue && f.Utc < _lastUtc.Value - WrapTolerance)
             {
+                _atEnd = true;
                 return EndOfStream("end of the recording (the camera went on from " + f.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + ")");
             }
 
