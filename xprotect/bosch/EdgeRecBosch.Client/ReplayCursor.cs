@@ -42,6 +42,14 @@ namespace EdgeRecBosch.Client
         /// <summary>The camera's search gives whole seconds; this close to the end of a recording, nothing is sure to follow.</summary>
         private static readonly TimeSpan EndMargin = TimeSpan.FromSeconds(1);
 
+        private const string StoppedSending = "the camera stopped sending: ";
+
+        /// <summary>At the live end, how much newer video there must be before reading on catches up with it.</summary>
+        private static readonly TimeSpan LiveEndStep = TimeSpan.FromSeconds(10);
+
+        /// <summary>The furthest back a replay toward the newest minutes starts.</summary>
+        private static readonly TimeSpan MaxReplayStartLag = TimeSpan.FromMinutes(16);
+
         /// <summary>Frames this close to the recording's latest time are at its end (the camera gives whole seconds).</summary>
         private static readonly TimeSpan LiveEndMargin = TimeSpan.FromSeconds(1);
 
@@ -95,7 +103,7 @@ namespace EdgeRecBosch.Client
             DateTime end = Latest() ?? _camera.CameraUtcNow;
             if (t > end) t = end;
             if (_atEnd && Current != null && Current.StartUtc <= t) return Current;
-            if (Current != null && Current.StartUtc <= t && t - Current.StartUtc < ReadAheadLimit)
+            if (Current != null && Current.StartUtc <= t && (t - Current.StartUtc < ReadAheadLimit || ReadOnBeatsSeek(t)))
             {
                 while (_pending != null && _pending.Utc <= t && !_ended) ReadOn();
                 return Current;
@@ -127,15 +135,16 @@ namespace EdgeRecBosch.Client
             LastError = null;
             if (_atEnd && Current != null && Current.StartUtc <= t) return null;
 
-            // At the live end: nothing follows until more is recorded than Current holds.
+            // At the live end: nothing follows until more is recorded than Current holds. Catching up takes a new replay
+            // started minutes back (the camera cannot start one in its newest minutes), so it waits for 10 s of news.
             if (_atLiveEnd && Current != null && Current.StartUtc <= t)
             {
                 DateTime? latest = Latest();
-                if (latest == null || latest.Value <= Current.EndUtc + EndMargin) return null;
+                if (latest == null || latest.Value <= Current.EndUtc + LiveEndStep) return null;
             }
 
             // A stream that reached the live end has stopped (the camera does not send what it records later): seek.
-            if (Current == null || Current.StartUtc > t || t - Current.StartUtc >= ReadAheadLimit || _atLiveEnd)
+            if (Current == null || Current.StartUtc > t || _atLiveEnd || (t - Current.StartUtc >= ReadAheadLimit && !ReadOnBeatsSeek(t)))
             {
                 if (!HasDataFrom(t)) return null;
                 SeekTo(t);
@@ -203,7 +212,39 @@ namespace EdgeRecBosch.Client
         /// <summary>The end of the camera's recording; null if the camera does not say.</summary>
         private DateTime? Latest() => _camera.LatestRecordedUtc();
 
+        /// <summary>
+        /// Near the end of the recording a seek would start from ReplayStartLag before the end anyway; when the stream is
+        /// already past that point (and still running), reading on gets to t sooner.
+        /// </summary>
+        private bool ReadOnBeatsSeek(DateTime t)
+        {
+            if (Current == null || _ended || _atLiveEnd) return false;
+            DateTime? end = Latest();
+            return end.HasValue && end.Value - t < _camera.ReplayStartLag && end.Value - _camera.ReplayStartLag <= Current.StartUtc;
+        }
+
+        /// <summary>
+        /// Positions the stream at t, or before it: the camera cannot start a replay in the newest minutes of its
+        /// recording (it sends nothing; seen up to 2-3 min at about 1 Mbit/s, so it depends on how fast its card blocks
+        /// fill), but a replay started earlier plays through them. So a recent t is approached from ReplayStartLag
+        /// before the end and read forward (60-70x real time); if even that start gets nothing, the lag doubles once.
+        /// The callers read on from wherever this lands.
+        /// </summary>
         private void SeekTo(DateTime t)
+        {
+            DateTime? end = Latest();
+            DateTime start = end.HasValue && end.Value - t < _camera.ReplayStartLag ? end.Value - _camera.ReplayStartLag : t;
+            StartAt(start);
+            if (Current != null || end == null || LastError == null || !LastError.StartsWith(StoppedSending, StringComparison.Ordinal)) return;
+            if (end.Value - start >= MaxReplayStartLag) return;
+
+            TimeSpan gap = end.Value - start;
+            TimeSpan lag = gap + gap;
+            _camera.ReplayStartLag = lag < MaxReplayStartLag ? lag : MaxReplayStartLag;
+            StartAt(end.Value - _camera.ReplayStartLag);
+        }
+
+        private void StartAt(DateTime t)
         {
             Seeks++;
             _pending = null;
@@ -300,7 +341,7 @@ namespace EdgeRecBosch.Client
             }
             catch (IOException ex)
             {
-                return EndOfStream("the camera stopped sending: " + ex.Message);
+                return EndOfStream(StoppedSending + ex.Message);
             }
 
             if (f == null) return EndOfStream("the camera ended the stream");

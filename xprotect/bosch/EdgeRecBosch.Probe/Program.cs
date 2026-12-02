@@ -48,6 +48,10 @@ namespace EdgeRecBosch.Probe
                         return Stream(login, args, replay: true);
                     case "cursor":
                         return Cursor(login, Utc(args[2]), int.Parse(args[3], CultureInfo.InvariantCulture), args.Contains("--meta"));
+                    case "encoders":
+                        return Encoders(login);
+                    case "setup":
+                        return Setup(login);
                     default:
                         Console.Error.WriteLine("unknown command " + args[1]);
                         return 2;
@@ -58,6 +62,43 @@ namespace EdgeRecBosch.Probe
                 Console.Error.WriteLine(ex.GetType().Name + ": " + ex.Message);
                 return 1;
             }
+        }
+
+        /// <summary>The main (recording) and small live streams' encoder settings and what they accept.</summary>
+        private static int Encoders(BoschLogin login)
+        {
+            using var camera = new BoschCamera(login);
+            camera.Connect();
+            camera.ReadEncoders();
+            foreach (bool main in new[] { true, false })
+            {
+                EncoderConfig? e = main ? camera.MainEncoder : camera.SubEncoder;
+                Console.WriteLine((main ? "main " : "small live ") + (e == null ? "none" : e.Token + " \"" + e.Name + "\": " + e));
+                foreach (EncoderOption o in main ? camera.MainOptions : camera.SubOptions)
+                {
+                    Console.WriteLine($"  {o.Encoding}: fps {string.Join(" ", o.FrameRates.Select(r => r.ToString("0.##", CultureInfo.InvariantCulture)))}; GOP {o.GovMin}-{o.GovMax}; " +
+                                      $"kbit/s {o.BitrateMin}-{o.BitrateMax}; sizes {string.Join(" ", o.Resolutions)}");
+                }
+            }
+
+            Console.WriteLine("playable codecs: main " + string.Join(" ", camera.Codecs(true)) + "; small " + string.Join(" ", camera.Codecs(false)) +
+                              "; automatic small size " + camera.AutoSubResolution());
+            Console.WriteLine("recording on " + camera.RecordingOn() + ", running " + camera.IsRecordingToCard());
+            return 0;
+        }
+
+        /// <summary>What the EdgeRec Bosch driver does on connect: EdgeRec's stream defaults (once), then SD card recording.</summary>
+        private static int Setup(BoschLogin login)
+        {
+            using var camera = new BoschCamera(login);
+            camera.Connect();
+            var sw = Stopwatch.StartNew();
+            List<string> streams = camera.ApplyEdgeRecDefaults();
+            Console.WriteLine($"streams ({sw.ElapsedMilliseconds} ms): " + (streams.Count == 0 ? "already set up by EdgeRec" : string.Join("; ", streams)));
+            sw.Restart();
+            SdRecordingReport sd = camera.EnsureSdRecording();
+            Console.WriteLine($"SD card ({sw.ElapsedMilliseconds} ms): {sd}");
+            return 0;
         }
 
         private static int Info(BoschLogin login)

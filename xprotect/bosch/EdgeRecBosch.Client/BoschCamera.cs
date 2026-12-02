@@ -19,7 +19,7 @@ namespace EdgeRecBosch.Client
     /// One Bosch camera as EdgeRec uses it: what it is, its live streams (largest = main, smallest = sub), its SD card
     /// recording, and the recording's timeline. Connect once; the stream paths and the clock data are kept.
     /// </summary>
-    public sealed class BoschCamera : IDisposable
+    public sealed partial class BoschCamera : IDisposable
     {
         private static readonly TimeSpan RangeCacheTime = TimeSpan.FromSeconds(20);
         private readonly object _rangeLock = new object();
@@ -60,6 +60,12 @@ namespace EdgeRecBosch.Client
         public string ReplayPath { get; private set; } = string.Empty;
 
         public string VideoTrackToken { get; private set; } = "VIDEO001";
+
+        /// <summary>
+        /// How far before the end of the recording a replay must start for the camera to send anything (it cannot start
+        /// in its newest minutes); learned upward by ReplayCursor, shared by all of this camera's playback sessions.
+        /// </summary>
+        public TimeSpan ReplayStartLag { get; set; } = TimeSpan.FromMinutes(4);
 
         /// <summary>The present on the camera's clock (UTC).</summary>
         public DateTime CameraUtcNow => DateTime.UtcNow + Onvif.ClockOffset;

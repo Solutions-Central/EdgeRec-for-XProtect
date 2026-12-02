@@ -90,7 +90,7 @@ namespace EdgeRecBosch.Client
     /// ONVIF over HTTPS with a WS-Security UsernameToken (password digest). The token's time comes from the camera's
     /// clock (read once without a login), so a camera whose clock is off still accepts it.
     /// </summary>
-    public sealed class OnvifClient : IDisposable
+    public sealed partial class OnvifClient : IDisposable
     {
         public const string Device = "/onvif/device_service";
         public const string Media2 = "/onvif/media2_service";
