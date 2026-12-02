@@ -77,6 +77,7 @@ namespace EdgeRecBosch.Client
         /// <summary>The group playing at t, or the last one before t when t is in a gap.</summary>
         public FrameGroup? AtOrBefore(DateTime t)
         {
+            LastError = null;
             if (Current != null && Current.StartUtc <= t && t - Current.StartUtc < ReadAheadLimit)
             {
                 while (_pending != null && _pending.Utc <= t && !_ended) ReadOn();
@@ -106,6 +107,7 @@ namespace EdgeRecBosch.Client
         /// <summary>The first group that starts after t.</summary>
         public FrameGroup? After(DateTime t)
         {
+            LastError = null;
             if (Current == null || Current.StartUtc > t || t - Current.StartUtc >= ReadAheadLimit)
             {
                 if (!HasDataFrom(t)) return null;
@@ -138,9 +140,9 @@ namespace EdgeRecBosch.Client
         /// </summary>
         private bool HasDataFrom(DateTime t)
         {
-            if (_camera.GetRanges(t, t + TimeSpan.FromDays(1)).Any(r => r.EndUtc > t + EndMargin)) return true;
+            if (Ranges(t, t + TimeSpan.FromDays(1))?.Any(r => r.EndUtc > t + EndMargin) == true) return true;
 
-            // Nothing within a day: there may still be a later recording, which the camera skips to by itself.
+            // Nothing within a day (or no answer): there may still be a later recording, which the camera skips to by itself.
             DateTime? latest = Latest();
             return latest == null || latest.Value > t + EndMargin;
         }
@@ -151,15 +153,15 @@ namespace EdgeRecBosch.Client
         /// </summary>
         private TimeRange? LastRangeEndingBy(DateTime t)
         {
-            TimeRange? r = _camera.GetRanges(t - TimeSpan.FromDays(1), t).LastOrDefault(x => x.EndUtc <= t);
+            TimeRange? r = Ranges(t - TimeSpan.FromDays(1), t)?.LastOrDefault(x => x.EndUtc <= t);
             if (r != null) return r;
 
             // Nothing within a day before t: either everything ended long before t (then the recording's latest time
             // says where), or there is a long gap in the middle of it.
             DateTime? latest = Latest();
             if (latest == null) return null;
-            if (latest.Value <= t) return _camera.GetRanges(latest.Value - TimeSpan.FromDays(1), latest.Value + TimeSpan.FromMinutes(1)).LastOrDefault(x => x.EndUtc <= t);
-            return _camera.GetRanges(t - TimeSpan.FromDays(30), t).LastOrDefault(x => x.EndUtc <= t);
+            if (latest.Value <= t) return Ranges(latest.Value - TimeSpan.FromDays(1), latest.Value + TimeSpan.FromMinutes(1))?.LastOrDefault(x => x.EndUtc <= t);
+            return Ranges(t - TimeSpan.FromDays(30), t)?.LastOrDefault(x => x.EndUtc <= t);
         }
 
         /// <summary>The end of the camera's recording; null if the camera does not say.</summary>
@@ -247,8 +249,9 @@ namespace EdgeRecBosch.Client
         }
 
         /// <summary>
-        /// The next frame of the stream; null (and the stream ended) when the camera ends it, starts over from its oldest
-        /// recording, or stops sending (then the session is closed; the next move opens a new one).
+        /// The next frame of the stream; null when the camera ends the stream, starts over from its oldest recording, or
+        /// stops sending. Then the session is closed and the next move opens a new one: a session that went past the end
+        /// does not seek properly any more (seen: 30 s of nothing, then frames with wrong times).
         /// </summary>
         private MediaFrame? NextFrame()
         {
@@ -260,28 +263,40 @@ namespace EdgeRecBosch.Client
             }
             catch (IOException ex)
             {
-                LastError = "the camera stopped sending: " + ex.Message;
-                _reader.Dispose();
-                _reader = null;
-                _ended = true;
-                return null;
+                return EndOfStream("the camera stopped sending: " + ex.Message);
             }
 
-            if (f == null)
-            {
-                _ended = true;
-                return null;
-            }
-
+            if (f == null) return EndOfStream("the camera ended the stream");
             if (_lastUtc.HasValue && f.Utc < _lastUtc.Value - WrapTolerance)
             {
-                LastError = "end of the recording (the camera went on from " + f.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + ")";
-                _ended = true;
-                return null;
+                return EndOfStream("end of the recording (the camera went on from " + f.Utc.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture) + ")");
             }
 
             _lastUtc = f.Utc;
             return f;
+        }
+
+        private MediaFrame? EndOfStream(string why)
+        {
+            LastError = why;
+            _ended = true;
+            _reader?.Dispose();
+            _reader = null;
+            return null;
+        }
+
+        /// <summary>The camera's recorded ranges; null if its search fails (the caller then decides without them).</summary>
+        private IReadOnlyList<TimeRange>? Ranges(DateTime fromUtc, DateTime toUtc)
+        {
+            try
+            {
+                return _camera.GetRanges(fromUtc, toUtc);
+            }
+            catch (Exception ex)
+            {
+                LastError = "the camera's search failed: " + ex.Message;
+                return null;
+            }
         }
     }
 }

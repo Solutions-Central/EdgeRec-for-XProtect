@@ -130,7 +130,16 @@ namespace EdgeRecBosch.Client
 
             // Search a little wider than asked, so the next request (usually a little later) is a cache hit.
             DateTime from = fromUtc.AddMinutes(-10), to = toUtc.AddMinutes(10);
-            IReadOnlyList<TimeRange> ranges = Onvif.FindRecordedRanges(RecordingToken, VideoTrackToken, from, to);
+            IReadOnlyList<TimeRange> ranges;
+            try
+            {
+                ranges = Onvif.FindRecordedRanges(RecordingToken, VideoTrackToken, from, to);
+            }
+            catch (OnvifFaultException)
+            {
+                // Seen once right after a replay session timed out: "the search token is not valid" on the first results.
+                ranges = Onvif.FindRecordedRanges(RecordingToken, VideoTrackToken, from, to);
+            }
             lock (_rangeLock)
             {
                 _rangeCache.Add(new CachedRanges(from, to, now, ranges));
