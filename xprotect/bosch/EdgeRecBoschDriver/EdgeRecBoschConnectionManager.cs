@@ -164,9 +164,11 @@ namespace EdgeRecBoschDriver
         private static void ApplyStream(BoschCamera camera, bool main, Dictionary<string, string> values)
         {
             string text = string.Join(", ", values.Select(v => v.Key + "=" + v.Value));
+            StreamChoice choice = StreamSettings.Choice(camera, main, values);
+            if (choice == null) return; // only XProtect's own keys (resolution, edge storage): nothing for the camera
             try
             {
-                List<string> changes = camera.ApplyStream(main, StreamSettings.Choice(camera, main, values));
+                List<string> changes = camera.ApplyStream(main, choice);
                 Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "stream settings from XProtect ({0}): {1} (not an error)",
                     text, changes.Count == 0 ? "already in effect" : string.Join("; ", changes));
             }

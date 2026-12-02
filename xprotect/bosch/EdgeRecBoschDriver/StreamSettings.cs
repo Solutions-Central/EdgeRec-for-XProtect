@@ -120,32 +120,48 @@ namespace EdgeRecBoschDriver
         }
 
         /// <summary>XProtect's values for one stream as what to apply to the camera.</summary>
+        /// <summary>
+        /// XProtect's values for one stream as what to apply to the camera: only the settings XProtect sent (it also
+        /// sends keys of its own, and a camera added before these settings existed has none of them); everything else
+        /// keeps the camera's value. Null when XProtect sent none of these settings.
+        /// </summary>
         public static StreamChoice Choice(BoschCamera camera, bool main, IDictionary<string, string> values)
         {
             IReadOnlyList<Setting> defs = main ? For(camera) : ForSub(camera);
+            int found = 0;
             string Get(string key)
             {
                 Setting d = defs.First(s => s.Key == key);
-                return values.TryGetValue(key, out string v) ? d.Normalize(v) ?? d.Default : d.Default;
+                string v = values.TryGetValue(key, out string raw) ? d.Normalize(raw) : null;
+                if (v != null) found++;
+                return v;
             }
 
-            double Num(string key) => double.Parse(Get(key), NumberStyles.Float, CultureInfo.InvariantCulture);
+            double? Num(string key) => Get(key) is string v ? double.Parse(v, NumberStyles.Float, CultureInfo.InvariantCulture) : (double?)null;
+            StreamChoice choice;
             if (main)
             {
-                return new StreamChoice
+                choice = new StreamChoice
                 {
                     Codec = Get(Codec),
                     FrameRate = Num(Fps),
-                    GovLength = (int)Num(Gop),
-                    BitrateKbps = (int)Num(Bitrate),
+                    GovLength = (int?)Num(Gop),
+                    BitrateKbps = (int?)Num(Bitrate),
                     Quality = Num(Quality),
                 };
             }
+            else
+            {
+                string size = Get(SubResolution);
+                choice = new StreamChoice
+                {
+                    Codec = Get(SubCodec),
+                    Resolution = size == null ? null : size == "auto" ? camera.AutoSubResolution() : Resolution.TryParse(size, out Resolution r) ? r : (Resolution?)null,
+                    FrameRate = Num(SubFps), // the GOP follows: 2 seconds' worth
+                };
+            }
 
-            string size = Get(SubResolution);
-            Resolution? res = size == "auto" ? camera.AutoSubResolution() : Resolution.TryParse(size, out Resolution r) ? r : (Resolution?)null;
-            double fps = Num(SubFps);
-            return new StreamChoice { Codec = Get(SubCodec), Resolution = res, FrameRate = fps, GovLength = (int)Math.Round(fps * 2) };
+            return found > 0 ? choice : null;
         }
 
         public static ICollection<ISetupField> BuildFields(IEnumerable<Setting> settings)
