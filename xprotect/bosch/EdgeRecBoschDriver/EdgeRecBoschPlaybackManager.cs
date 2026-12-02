@@ -132,7 +132,7 @@ namespace EdgeRecBoschDriver
                     if (rec?.EarliestUtc != null) g = s.Cursor.AtOrAfter(rec.EarliestUtc.Value);
                     break;
                 case NavigateCriteria.Last:
-                    g = s.Cursor.AtOrBefore(rec?.LatestUtc ?? DateTime.UtcNow);
+                    g = s.Cursor.AtOrBefore(camera.LatestRecordedUtc() ?? rec?.LatestUtc ?? DateTime.UtcNow);
                     break;
                 case NavigateCriteria.Next:
                     if (current != null) g = s.Cursor.After(current.StartUtc);

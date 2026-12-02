@@ -60,6 +60,9 @@ namespace EdgeRecBosch.Client
         /// <summary>The stream ran into the end of the recording: nothing follows Current.</summary>
         private bool _atEnd;
 
+        /// <summary>Current was cut at the end of what is recorded so far; the stream sends nothing more.</summary>
+        private bool _atLiveEnd;
+
         public ReplayCursor(BoschCamera camera, bool metadata)
         {
             _camera = camera;
@@ -123,7 +126,16 @@ namespace EdgeRecBosch.Client
         {
             LastError = null;
             if (_atEnd && Current != null && Current.StartUtc <= t) return null;
-            if (Current == null || Current.StartUtc > t || t - Current.StartUtc >= ReadAheadLimit)
+
+            // At the live end: nothing follows until more is recorded than Current holds.
+            if (_atLiveEnd && Current != null && Current.StartUtc <= t)
+            {
+                DateTime? latest = Latest();
+                if (latest == null || latest.Value <= Current.EndUtc + EndMargin) return null;
+            }
+
+            // A stream that reached the live end has stopped (the camera does not send what it records later): seek.
+            if (Current == null || Current.StartUtc > t || t - Current.StartUtc >= ReadAheadLimit || _atLiveEnd)
             {
                 if (!HasDataFrom(t)) return null;
                 SeekTo(t);
@@ -132,7 +144,7 @@ namespace EdgeRecBosch.Client
 
             while (Current != null && Current.StartUtc <= t)
             {
-                if (!ReadOn()) return null;
+                if (_atLiveEnd || !ReadOn()) return null;
             }
 
             return Current;
@@ -165,11 +177,10 @@ namespace EdgeRecBosch.Client
         /// </summary>
         private bool HasDataFrom(DateTime t)
         {
-            if (Ranges(t, t + TimeSpan.FromDays(1))?.Any(r => r.EndUtc > t + EndMargin) == true) return true;
-
-            // Nothing within a day (or no answer): there may still be a later recording, which the camera skips to by itself.
+            // The recording's end says it directly (anything before it, even after a gap, the camera skips to by itself).
             DateTime? latest = Latest();
-            return latest == null || latest.Value > t + EndMargin;
+            if (latest.HasValue) return latest.Value > t + EndMargin;
+            return Ranges(t, t + TimeSpan.FromDays(1))?.Any(r => r.EndUtc > t + EndMargin) ?? true;
         }
 
         /// <summary>
@@ -199,6 +210,7 @@ namespace EdgeRecBosch.Client
             _lastUtc = null;
             _ended = false;
             _atEnd = false;
+            _atLiveEnd = false;
             Current = null;
             try
             {
@@ -263,7 +275,11 @@ namespace EdgeRecBosch.Client
 
                 // At the end of the recording (a running one: the rest of this group is not written yet) end the group
                 // here rather than wait for the next keyframe in real time (up to the camera's keyframe interval).
-                if (end.HasValue && f.Utc >= end.Value - LiveEndMargin) break;
+                if (end.HasValue && f.Utc >= end.Value - LiveEndMargin)
+                {
+                    _atLiveEnd = true;
+                    break;
+                }
             }
 
             return new FrameGroup(frames);
