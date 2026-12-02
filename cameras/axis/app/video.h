@@ -21,7 +21,7 @@ typedef struct {
     guint width;  /* 0 = the camera's full resolution in its native aspect ratio */
     guint height;
     gdouble fps;
-    gboolean h265;
+    guint32 codec;      /* CODEC_BEST (AV1, else H.265, else H.264), ERS_CODEC_AV1, _H265 or _H264 */
     guint gop;          /* frames between keyframes (base length when the GOP is dynamic) */
     guint zip_strength; /* Zipstream: 0 off, 10 low, 20 medium, 30 high, 40 higher, 50 extreme */
     gboolean dynamic_gop;
@@ -47,6 +47,8 @@ typedef struct {
     guint64 frames;
     guint64 keyframes;
     gboolean settings_refused; /* the camera refused the configured settings; running on its defaults */
+    guint32 codec_requested;   /* the configured codec (stats.codec is what the encoder runs) */
+    gboolean codec_fallback;   /* a codec was set that the camera cannot encode: recording the next one it can */
     gboolean recording;        /* video is being written now (always, in continuous mode) */
     guint64 write_dropped;     /* frames not written because the card fell more than 30 s behind */
 } VideoStats;

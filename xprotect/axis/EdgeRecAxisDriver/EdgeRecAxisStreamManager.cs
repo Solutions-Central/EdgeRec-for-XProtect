@@ -201,7 +201,7 @@ namespace EdgeRecAxisDriver
 
         private static string Describe(ErsHeader h)
         {
-            string codec = h.Codec == ErsHeader.CodecH265 ? "H.265" : h.Codec == ErsHeader.CodecH264 ? "H.264" : "codec " + h.Codec;
+            string codec = Codecs.Label(h.Codec);
             return h.Width > 0 ? codec + " " + h.Width + "x" + h.Height : codec;
         }
 
@@ -237,7 +237,7 @@ namespace EdgeRecAxisDriver
             data = record.Data;
             header = new VideoHeader
             {
-                CodecType = streamHeader.Codec == ErsHeader.CodecH265 ? VideoCodecType.H265 : VideoCodecType.H264,
+                CodecType = Codecs.ToXProtect(streamHeader.Codec),
                 Length = (ulong)data.Length,
                 SequenceNumber = Sequence++,
                 SyncFrame = record.IsKey,

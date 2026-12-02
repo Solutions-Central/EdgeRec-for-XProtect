@@ -91,6 +91,14 @@ namespace EdgeRec.Plugin
 
         public bool SettingsRefused { get; set; }
 
+        /// <summary>AV1 was set but the camera cannot encode it (before ARTPEC-9): it records H.265.</summary>
+        public bool CodecFallback { get; set; }
+
+        /// <summary>The codec set in XProtect: "best", "av1", "h265" or "h264".</summary>
+        public string RequestedCodec { get; set; } = string.Empty;
+
+        public string RequestedCodecText => RequestedCodec == "av1" ? "AV1" : RequestedCodec == "h265" ? "H.265" : RequestedCodec == "h264" ? "H.264" : "Best Available";
+
         public long WriteErrors { get; set; }
 
         public long WriteDropped { get; set; }
@@ -139,6 +147,8 @@ namespace EdgeRec.Plugin
                 var settings = Obj(e, "settings");
                 c.RecordingNow = Bool(video, "recording");
                 c.SettingsRefused = Bool(video, "settings_refused");
+                c.CodecFallback = Bool(video, "codec_fallback");
+                c.RequestedCodec = Str(video, "codec_requested");
                 c.WriteDropped = (long)Num(video, "write_dropped");
                 c.Main = StreamInfo.From(video);
                 c.Main.BitrateBps = Num(video, "bitrate_bps");
@@ -300,7 +310,7 @@ namespace EdgeRec.Plugin
             ? new StreamInfo()
             : new StreamInfo
             {
-                Codec = CameraStatus.Str(o, "codec") == "h265" ? "H.265" : CameraStatus.Str(o, "codec") == "h264" ? "H.264" : CameraStatus.Str(o, "codec").ToUpperInvariant(),
+                Codec = CameraStatus.Str(o, "codec") == "h265" ? "H.265" : CameraStatus.Str(o, "codec") == "h264" ? "H.264" : CameraStatus.Str(o, "codec") == "av1" ? "AV1" : CameraStatus.Str(o, "codec").ToUpperInvariant(),
                 Width = (int)CameraStatus.Num(o, "width"),
                 Height = (int)CameraStatus.Num(o, "height"),
                 Fps = CameraStatus.Num(o, "fps"),

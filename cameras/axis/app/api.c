@@ -79,8 +79,9 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     g_string_append_printf(j,
                            "\"video\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,"
                            "\"bitrate_bps\":%u,\"frames\":%" G_GUINT64_FORMAT ",\"keyframes\":%" G_GUINT64_FORMAT ","
-                           "\"recording\":%s,\"settings_refused\":%s,\"write_dropped\":%" G_GUINT64_FORMAT "},",
-                           vs.codec == ERS_CODEC_H265 ? "h265" : "h264",
+                           "\"recording\":%s,\"settings_refused\":%s,\"write_dropped\":%" G_GUINT64_FORMAT ","
+                           "\"codec_requested\":\"%s\",\"codec_fallback\":%s},",
+                           codec_name(vs.codec),
                            vs.width,
                            vs.height,
                            vs.fps,
@@ -89,7 +90,9 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
                            vs.keyframes,
                            vs.recording ? "true" : "false",
                            vs.settings_refused ? "true" : "false",
-                           vs.write_dropped);
+                           vs.write_dropped,
+                           codec_name(vs.codec_requested),
+                           vs.codec_fallback ? "true" : "false");
     gint64 meta_lag_us = 0, live_delay_us = 0;
     guint align_samples = 0;
     align_stats(&meta_lag_us, &live_delay_us, &align_samples);
@@ -98,7 +101,7 @@ static int h_status(struct mg_connection* conn, void* cbdata) {
     g_string_append_printf(j,
                            "\"sub\":{\"codec\":\"%s\",\"width\":%u,\"height\":%u,\"fps\":%.3f,\"active\":%s,\"clients\":%d,"
                            "\"frames\":%" G_GUINT64_FORMAT "},",
-                           sub.codec == ERS_CODEC_H265 ? "h265" : "h264",
+                           codec_name(sub.codec),
                            sub.width,
                            sub.height,
                            sub.fps,

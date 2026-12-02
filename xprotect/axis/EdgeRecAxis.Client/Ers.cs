@@ -61,6 +61,7 @@ namespace EdgeRecAxis.Client
         public const int Size = 32;
         public const uint CodecH264 = 1;
         public const uint CodecH265 = 2;
+        public const uint CodecAV1 = 3;
         public const uint CodecAxisSceneJson = 16;
         public const uint CodecAxisTrackJson = 17;
 

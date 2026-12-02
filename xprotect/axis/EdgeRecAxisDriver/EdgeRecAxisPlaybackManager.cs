@@ -187,7 +187,7 @@ namespace EdgeRecAxisDriver
                             AnyMotion = true,
                             Header = new VideoHeader
                             {
-                                CodecType = g.Codec == ErsHeader.CodecH265 ? VideoCodecType.H265 : VideoCodecType.H264,
+                                CodecType = Codecs.ToXProtect(g.Codec),
                                 Length = (ulong)r.Data.Length,
                                 SequenceNumber = n++,
                                 SyncFrame = r.IsKey,

@@ -8,7 +8,7 @@ detail is specific to one family it says so.
 
 | Track      | Codec id | Payload                                                        | Segment length |
 |------------|----------|----------------------------------------------------------------|----------------|
-| `video`    | 1        | H.264 Annex-B access units; keyframes carry SPS/PPS            | ~2 s (cut at a keyframe) |
+| `video`    | 1, 2, 3  | H.264 (1) or H.265 (2) Annex-B access units, keyframes carry SPS/PPS; AV1 (3) temporal units of OBUs, keyframes carry the sequence header | ~2 s (cut at a keyframe) |
 | `scene`    | 16       | Axis `com.axis.analytics_scene_description.v0.beta` JSON, one message per record | ~10 s |
 | `objtrack` | 17       | Axis `com.axis.consolidated_track.v1.beta` JSON, one message per record | ~10 s |
 | `activity` | 18       | JSON `{"start":us,"end":us,"kinds":k}`: a period when the analytics saw people (k bit 0) and/or vehicles (bit 1); ends after a 3 s gap, split at 10 min | ~1 h |
@@ -68,7 +68,7 @@ Served through the camera's web server with the camera's own authentication (adm
 
 | Name | Values | Default |
 |------|--------|---------|
-| `codec` | `h264`, `h265` | `h264` |
+| `codec` | `best`: AV1 where the camera can encode it (ARTPEC-9), else H.265, else H.264; `av1`, `h265`, `h264` (a codec the camera cannot encode falls back the same way; status `video.codec_fallback`) | `best` |
 | `resolution` | `native` or one of `resolutions`, e.g. `1920x1440` | `native` |
 | `fps` | 1–60 | 15 |
 | `zipstream` | `off`, `low`, `medium`, `high`, `higher`, `extreme` | `high` |

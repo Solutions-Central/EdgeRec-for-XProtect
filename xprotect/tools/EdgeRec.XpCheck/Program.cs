@@ -127,13 +127,19 @@ namespace EdgeRec.XpCheck
             public int Flags;
             public int Size;
             public int Seq;
-            public string Payload; // codec the payload's first NAL unit looks like: "H.264", "H.265" or "?"
+            public string Payload; // codec the payload looks like: "H.264", "H.265", "AV1" or "?"
         }
 
         /// <summary>Which codec the first Annex B NAL unit in a payload looks like. An H.265 NAL header is two bytes
         /// with the second one 0x01 for a single-layer stream; an H.264 one is a single byte.</summary>
         private static string SniffCodec(byte[] b, int from, int to)
         {
+            // AV1: OBUs without start codes; the first is a temporal delimiter (type 2) or sequence header (type 1), with a
+            // size field and the forbidden bit clear.
+            if (from < to && (b[from] & 0x80) == 0 && (b[from] & 0x02) != 0 && ((b[from] >> 3) & 0x0F) is int obu && obu >= 1 && obu <= 6 &&
+                !(from + 3 < to && b[from] == 0 && b[from + 1] == 0 && (b[from + 2] == 1 || (b[from + 2] == 0 && b[from + 3] == 1))))
+                return "AV1";
+
             for (int i = from; i + 4 < to && i < from + 64; i++)
             {
                 if (b[i] != 0 || b[i + 1] != 0 || b[i + 2] != 1) continue;

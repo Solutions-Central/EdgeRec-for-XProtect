@@ -34,7 +34,7 @@ static guint32 format_gen = 0;
  * size and frame rate, and variable bitrate (a bitrate target set for the recording stream does not fit). */
 static void sub_config(VideoConfig* cfg) {
     video_get_config(cfg);
-    cfg->h265         = cfg->sub_h265;
+    cfg->codec        = cfg->sub_h265 ? ERS_CODEC_H265 : ERS_CODEC_H264;
     cfg->fps          = cfg->sub_fps;
     cfg->rc_mode      = 1; /* VBR */
     cfg->bitrate_kbps = 0;
@@ -82,7 +82,7 @@ static VdoStream* open_sub(gboolean log_failure, guint32* gen) {
     } else {
         g_clear_error(&error);
     }
-    guint32 codec     = cfg.h265 ? ERS_CODEC_H265 : ERS_CODEC_H264;
+    guint32 codec     = cfg.codec;
     guint32 fps_milli = (guint32)(fps * 1000.0 + 0.5);
     g_mutex_lock(&lock);
     const ErsHeader* cur = &formats[format_gen % FORMAT_SLOTS];
@@ -99,7 +99,7 @@ static VdoStream* open_sub(gboolean log_failure, guint32* gen) {
     stats.active = TRUE;
     g_cond_broadcast(&changed);
     g_mutex_unlock(&lock);
-    syslog(LOG_INFO, "Live sub stream on: %s %ux%u at %.2f fps", cfg.h265 ? "H.265" : "H.264", width, height, fps);
+    syslog(LOG_INFO, "Live sub stream on: %s %ux%u at %.2f fps", codec_label(cfg.codec), width, height, fps);
     return s;
 }
 
@@ -249,7 +249,7 @@ void substream_stats(SubStats* out) {
         /* Report what the encoder would open with, so XProtect knows the size before anyone watches. */
         VideoConfig cfg;
         sub_config(&cfg);
-        out->codec  = cfg.h265 ? ERS_CODEC_H265 : ERS_CODEC_H264;
+        out->codec  = cfg.codec;
         out->width  = cfg.width;
         out->height = cfg.height;
         out->fps    = cfg.fps;

@@ -1,5 +1,7 @@
 #include "config.h"
 
+#include "common.h"
+
 #include <errno.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
@@ -28,7 +30,7 @@ void config_defaults(VideoConfig* cfg) {
     cfg->width        = 0; /* native */
     cfg->height       = 0;
     cfg->fps          = 15.0;
-    cfg->h265         = FALSE;
+    cfg->codec        = CODEC_BEST; /* AV1 where the camera has it (ARTPEC-9), else H.265, else H.264 */
     cfg->gop          = 30;
     cfg->zip_strength = 30;
     cfg->dynamic_gop  = TRUE;
@@ -70,9 +72,13 @@ gboolean config_set(VideoConfig* cfg, const gchar* key, const gchar* value, GStr
     gint i  = -1;
     if (g_strcmp0(key, "codec") == 0) {
         if (g_ascii_strcasecmp(value, "h264") == 0)
-            cfg->h265 = FALSE;
+            cfg->codec = ERS_CODEC_H264;
         else if (g_ascii_strcasecmp(value, "h265") == 0)
-            cfg->h265 = TRUE;
+            cfg->codec = ERS_CODEC_H265;
+        else if (g_ascii_strcasecmp(value, "av1") == 0)
+            cfg->codec = ERS_CODEC_AV1;
+        else if (g_ascii_strcasecmp(value, "best") == 0)
+            cfg->codec = CODEC_BEST;
         else
             goto bad;
     } else if (g_strcmp0(key, "resolution") == 0) {
@@ -199,7 +205,7 @@ void config_append_json(GString* j, const VideoConfig* cfg) {
                            "\"codec\":\"%s\",\"resolution\":\"%s\",\"fps\":%g,\"zipstream\":\"%s\",\"gop_mode\":\"%s\","
                            "\"gop_length\":%u,\"max_gop\":%u,\"bitrate_control\":\"%s\",\"bitrate_kbps\":%u,"
                            "\"compression\":%u,\"h264_profile\":\"%s\"",
-                           cfg->h265 ? "h265" : "h264",
+                           codec_name(cfg->codec),
                            res,
                            cfg->fps,
                            zip_names[MIN(cfg->zip_strength / 10, 5u)],

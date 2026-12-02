@@ -121,7 +121,11 @@ void video_append_resolutions(GString* json) {
 
 VdoStream* video_create_stream(const VideoConfig* cfg, gboolean with_rate_settings, GError** error) {
     VdoMap* settings = vdo_map_new();
-    vdo_map_set_uint32(settings, "format", cfg->h265 ? VDO_FORMAT_H265 : VDO_FORMAT_H264);
+    vdo_map_set_uint32(settings,
+                       "format",
+                       cfg->codec == ERS_CODEC_AV1    ? VDO_FORMAT_AV1
+                       : cfg->codec == ERS_CODEC_H265 ? VDO_FORMAT_H265
+                                                      : VDO_FORMAT_H264);
     guint width = cfg->width, height = cfg->height;
     if ((width == 0 || height == 0) && !native_resolution(&width, &height))
         width = height = 0; /* let the camera pick its default */
@@ -143,7 +147,7 @@ VdoStream* video_create_stream(const VideoConfig* cfg, gboolean with_rate_settin
         if (cfg->rc_mode == VDO_RATE_CONTROL_MODE_ABR && cfg->bitrate_kbps)
             vdo_map_set_uint32(settings, "abr.target_bitrate", cfg->bitrate_kbps * 1000u);
         vdo_map_set_uint32(settings, "compression", cfg->compression);
-        if (!cfg->h265)
+        if (cfg->codec == ERS_CODEC_H264)
             vdo_map_set_uint32(settings, "h264.profile", cfg->h264_profile);
     }
     VdoStream* s = vdo_stream_new(settings, NULL, error);
@@ -262,10 +266,8 @@ static void record_frame(TrackWriter* writer, LiveRing* ring, const LiveFrame* f
 /* Copies a whole encoded frame. Streams are opened without "frame.chunks", so buffers are contiguous; a sparse
  * buffer (e.g. one chunk per H.265 tile) is still handled by taking every chunk until an empty one. */
 LiveFrame* video_copy_frame(VdoBuffer* buffer, guint32 gen) {
-    VdoFrame* frame   = vdo_buffer_get_frame(buffer);
-    VdoFrameType type = vdo_frame_get_frame_type(frame);
-    gboolean key      = type == VDO_FRAME_TYPE_H264_IDR || type == VDO_FRAME_TYPE_H264_I ||
-                   type == VDO_FRAME_TYPE_H265_IDR || type == VDO_FRAME_TYPE_H265_I;
+    VdoFrame* frame = vdo_buffer_get_frame(buffer);
+    gboolean key    = vdo_frame_is_key(frame); /* IDR (H.26x) or KEY (AV1) frames */
     gsize size = vdo_frame_get_size(frame);
     if (size == 0 || size > ERS_MAX_FRAME)
         return NULL;
@@ -324,18 +326,45 @@ static gboolean open_stream(gboolean log_failure) {
     GError* error = NULL;
     VideoConfig config;
     video_get_config(&config);
-    VdoStream* s = video_create_stream(&config, TRUE, &error);
-    g_mutex_lock(&stats_lock);
-    stats.settings_refused = s == NULL;
-    g_mutex_unlock(&stats_lock);
-    if (!s) {
-        if (log_failure)
-            syslog(LOG_WARNING,
-                   "Video stream with these settings refused (%s); trying camera defaults",
-                   error ? error->message : "unknown error");
+    /* Codecs in order of preference: AV1, H.265, H.264, starting from the one set. */
+    guint32 requested = config.codec;
+    guint32 order[3];
+    guint n = 0;
+    if (requested == CODEC_BEST || requested == ERS_CODEC_AV1)
+        order[n++] = ERS_CODEC_AV1;
+    if (requested != ERS_CODEC_H264)
+        order[n++] = ERS_CODEC_H265;
+    order[n++] = ERS_CODEC_H264;
+
+    gboolean refused = FALSE;
+    VdoStream* s     = NULL;
+    for (guint i = 0; i < n && !s; i++) {
+        config.codec = order[i];
+        s            = video_create_stream(&config, TRUE, &error);
+        if (s)
+            break;
+        gchar* reason = g_strdup(error ? error->message : "unknown error");
         g_clear_error(&error);
+        /* With the camera's own settings: if that works, the codec is there but these settings are not. */
         s = video_create_stream(&config, FALSE, &error);
+        if (s) {
+            refused = TRUE;
+            if (log_failure)
+                syslog(LOG_WARNING, "%s video with these settings refused (%s); using the camera's defaults", codec_label(order[i]), reason);
+        } else if (i + 1 < n && log_failure) {
+            syslog(LOG_INFO, "This camera cannot encode %s (%s); trying %s", codec_label(order[i]), reason, codec_label(order[i + 1]));
+        }
+        g_free(reason);
+        if (!s)
+            g_clear_error(&error);
     }
+    if (!s)
+        config.codec = order[0];
+    g_mutex_lock(&stats_lock);
+    stats.settings_refused = refused;
+    stats.codec_requested  = requested;
+    stats.codec_fallback   = s && requested != CODEC_BEST && config.codec != requested;
+    g_mutex_unlock(&stats_lock);
     if (!s) {
         if (log_failure)
             syslog(LOG_ERR, "Cannot create video stream (will retry): %s", error ? error->message : "unknown error");
@@ -351,7 +380,7 @@ static gboolean open_stream(gboolean log_failure) {
     }
     VdoMap* info = vdo_stream_get_info(s, &error);
     g_mutex_lock(&stats_lock);
-    stats.codec = config.h265 ? ERS_CODEC_H265 : ERS_CODEC_H264;
+    stats.codec = config.codec;
     if (info) {
         stats.width  = vdo_map_get_uint32(info, "width", 0);
         stats.height = vdo_map_get_uint32(info, "height", 0);
@@ -372,7 +401,7 @@ static gboolean open_stream(gboolean log_failure) {
     if (config.dynamic_gop)
         syslog(LOG_INFO,
                "Video: %s %ux%u at %.2f fps, Zipstream %u, dynamic GOP %u..%u frames",
-               config.h265 ? "H.265" : "H.264",
+               codec_label(config.codec),
                stats.width,
                stats.height,
                stats.fps,
@@ -382,7 +411,7 @@ static gboolean open_stream(gboolean log_failure) {
     else
         syslog(LOG_INFO,
                "Video: %s %ux%u at %.2f fps, Zipstream %u, keyframe every %u frames",
-               config.h265 ? "H.265" : "H.264",
+               codec_label(config.codec),
                stats.width,
                stats.height,
                stats.fps,
@@ -412,6 +441,7 @@ static gpointer capture_thread(gpointer data) {
     (void)data;
     LiveRing* ring      = track_ring(TRACK_VIDEO);
     guint failures      = 0;
+    LiveFrame* partial  = NULL; /* the start of an AV1 temporal unit still being delivered */
     while (g_atomic_int_get(&running)) {
         if (stream && g_atomic_int_compare_and_exchange(&want_reopen, 1, 0)) {
             syslog(LOG_INFO, "Stream settings changed; reopening the video stream");
@@ -446,11 +476,28 @@ static gpointer capture_thread(gpointer data) {
             nap(500);
             continue;
         }
-        LiveFrame* f = video_copy_frame(buffer, capture_gen);
+        LiveFrame* f      = video_copy_frame(buffer, capture_gen);
+        gboolean complete = vdo_buffer_is_complete(buffer); /* only AV1 delivers a temporal unit in parts */
         if (!vdo_stream_buffer_unref(stream, &buffer, &error))
             g_clear_error(&error);
-        if (!f)
+        if (!f) {
+            g_clear_pointer(&partial, live_frame_unref);
             continue;
+        }
+        if (partial) {
+            LiveFrame* whole = live_frame_new(partial->ts_us, partial->flags | f->flags, partial->size + f->size);
+            whole->gen       = partial->gen;
+            memcpy(whole->data, partial->data, partial->size);
+            memcpy(whole->data + partial->size, f->data, f->size);
+            live_frame_unref(partial);
+            live_frame_unref(f);
+            partial = NULL;
+            f       = whole;
+        }
+        if (!complete && f->size < ERS_MAX_FRAME / 2) {
+            partial = f;
+            continue;
+        }
         account(f);
         /* The card is written on its own thread, so a slow card never holds up live video. */
         if (g_async_queue_length(write_queue) < WRITE_QUEUE_MAX) {
@@ -464,6 +511,7 @@ static gpointer capture_thread(gpointer data) {
         }
         live_ring_push(ring, f);
     }
+    g_clear_pointer(&partial, live_frame_unref);
     close_stream();
     return NULL;
 }

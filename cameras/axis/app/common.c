@@ -1,5 +1,13 @@
 #include "common.h"
 
+const gchar* codec_name(guint32 codec) {
+    return codec == CODEC_BEST ? "best" : codec == ERS_CODEC_AV1 ? "av1" : codec == ERS_CODEC_H265 ? "h265" : "h264";
+}
+
+const gchar* codec_label(guint32 codec) {
+    return codec == CODEC_BEST ? "Best Available" : codec == ERS_CODEC_AV1 ? "AV1" : codec == ERS_CODEC_H265 ? "H.265" : "H.264";
+}
+
 #include <string.h>
 
 static void put_u16(guint8* p, guint16 v) {

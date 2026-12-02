@@ -25,7 +25,7 @@ namespace EdgeRecAxisDriver
 
             return new[]
             {
-                ImageSettings.Enum("StreamCodec", "codec", "Codec", "h264", new[] { "h264", "h265" }, new[] { "H.264", "H.265" }),
+                ImageSettings.Enum("StreamCodec", "codec", "Codec", "best", new[] { "best", "av1", "h265", "h264" }, new[] { "Best Available (AV1, H.265, H.264)", "AV1", "H.265", "H.264" }),
                 ImageSettings.Enum("StreamResolution", "resolution", "Resolution", "native", values.ToArray(), labels.ToArray()),
                 ImageSettings.Number("StreamFps", "fps", "Frames per Second", 15, 1, 30),
                 ImageSettings.Enum("StreamZipstream", "zipstream", "Zipstream Strength", "high",

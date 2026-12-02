@@ -253,7 +253,7 @@ namespace EdgeRec.Plugin.Views
                 ("Latest Camera App", release?.Version.ToString() ?? (product.HasReleaseFeed ? "Not checked yet" : "No update source yet")));
             _recording.SetItems(
                 ("Mode", c.AppAnswered ? c.RecordingModeText : null),
-                ("Main Stream", c.Main.ToString()),
+                ("Main Stream", c.Main + (c.CodecFallback ? " (" + c.RequestedCodecText + " Not Available)" : string.Empty)),
                 ("Compression", c.AppAnswered ? Metrics.Compression(c) : null),
                 ("Low-Resolution Stream", c.Sub.ToString()),
                 ("Low-Resolution Viewers", c.AppAnswered ? (c.Sub.Clients == 0 ? "None" : c.Sub.Clients.ToString()) : null));
