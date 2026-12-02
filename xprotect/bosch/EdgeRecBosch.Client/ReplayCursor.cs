@@ -42,6 +42,9 @@ namespace EdgeRecBosch.Client
         /// <summary>The camera's search gives whole seconds; this close to the end of a recording, nothing is sure to follow.</summary>
         private static readonly TimeSpan EndMargin = TimeSpan.FromSeconds(1);
 
+        /// <summary>Frames this close to the present are at the live end of a running recording.</summary>
+        private static readonly TimeSpan LiveEndMargin = TimeSpan.FromSeconds(3);
+
         /// <summary>A group that ends this little before t still counts as playing at t.</summary>
         private static readonly TimeSpan PlayingTolerance = TimeSpan.FromSeconds(2);
 
@@ -84,6 +87,10 @@ namespace EdgeRecBosch.Client
         public FrameGroup? AtOrBefore(DateTime t)
         {
             LastError = null;
+
+            // Nothing is recorded after the present; reading toward a later t would wait for it in real time.
+            DateTime present = _camera.CameraUtcNow;
+            if (t > present) t = present;
             if (_atEnd && Current != null && Current.StartUtc <= t) return Current;
             if (Current != null && Current.StartUtc <= t && t - Current.StartUtc < ReadAheadLimit)
             {
@@ -262,6 +269,10 @@ namespace EdgeRecBosch.Client
                 }
 
                 frames.Add(f);
+
+                // At the live end of a running recording the rest of this group is not recorded yet: end it here rather
+                // than wait for the next keyframe in real time (up to the camera's keyframe interval).
+                if (f.Utc >= _camera.CameraUtcNow - LiveEndMargin) break;
             }
 
             return new FrameGroup(frames);

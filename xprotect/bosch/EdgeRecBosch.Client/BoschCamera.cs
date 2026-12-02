@@ -58,6 +58,9 @@ namespace EdgeRecBosch.Client
 
         public string VideoTrackToken { get; private set; } = "VIDEO001";
 
+        /// <summary>The present on the camera's clock (UTC).</summary>
+        public DateTime CameraUtcNow => DateTime.UtcNow + Onvif.ClockOffset;
+
         /// <summary>The camera's local time minus UTC (time zone plus daylight saving), from Bosch RCP+ CONF_TIMEZONE.</summary>
         public TimeSpan UtcOffset { get; private set; }
 
