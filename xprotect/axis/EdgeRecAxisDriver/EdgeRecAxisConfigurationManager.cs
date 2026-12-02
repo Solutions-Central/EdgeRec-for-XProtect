@@ -82,7 +82,7 @@ namespace EdgeRecAxisDriver
                     {
                         new StreamDefinition
                         {
-                            DisplayName = "Edge recording",
+                            DisplayName = "Edge Recording",
                             ReferenceId = Ids.VideoStream.ToString(),
                             // Starts from what EdgeRec Axis runs with, so adding the camera changes nothing on it.
                             Settings = ImageSettings.InitialValues(
@@ -92,7 +92,7 @@ namespace EdgeRecAxisDriver
                         new StreamDefinition
                         {
                             // Smaller, live only: XProtect's adaptive streaming uses it for small views.
-                            DisplayName = "Live (low resolution)",
+                            DisplayName = "Live (Low Resolution)",
                             ReferenceId = Ids.SubStream.ToString(),
                             Settings = ImageSettings.InitialValues(
                                 StreamSettings.ForSub(Container.ConnectionManager.StreamConfig), Container.ConnectionManager.StreamConfig?.Values),
@@ -102,14 +102,14 @@ namespace EdgeRecAxisDriver
                 },
                 new MetadataDeviceDefinition
                 {
-                    DisplayName = "Analytics metadata",
+                    DisplayName = "Analytics Metadata",
                     DeviceId = Ids.Metadata.ToString(),
                     DeviceEvents = new List<EventDefinition>(),
                     Streams = new List<StreamDefinition>
                     {
                         new StreamDefinition
                         {
-                            DisplayName = "Axis scene metadata (ONVIF)",
+                            DisplayName = "Axis Scene Metadata (ONVIF)",
                             ReferenceId = Ids.MetadataStream.ToString(),
                             Settings = new Dictionary<string, string>(),
                             RemotePlaybackSupport = true,

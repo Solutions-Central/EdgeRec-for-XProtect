@@ -20,7 +20,7 @@ namespace EdgeRec.Plugin.Views
         private readonly StatTile _perDay = new StatTile();
         private readonly StatTile _bitrate = new StatTile();
         private readonly RowPanel _charts = new RowPanel(420, 2);
-        private readonly ColumnChart _hours = new ColumnChart { Title = "Video Recorded per Hour", Subtitle = "Minutes of video recorded in each hour · last 24 hours", FixedMax = 60 };
+        private readonly ColumnChart _hours = new ColumnChart { Title = "Video Recorded per Hour", Subtitle = "Minutes Recorded in Each Hour · Last 24 Hours", FixedMax = 60 };
         private readonly ColumnChart _days = new ColumnChart { Title = "Data Written per Day", LabelStep = 7 };
         private readonly RowPanel _details = new RowPanel(320, 2);
         private readonly KeyValueCard _camera = new KeyValueCard { Title = "Camera" };
@@ -201,7 +201,7 @@ namespace EdgeRec.Plugin.Views
             EdgeRecProduct product = c.Product;
             _header.Title = c.Name;
             _header.Subtitle = string.Join(" · ", new[] { c.Model, c.Address, product.Name }.Where(s => !string.IsNullOrEmpty(s)));
-            _header.SetPill(c.Health, c.Health == HealthLevel.Good ? (c.RecordingNow ? "OK · Recording now" : "OK") : c.HealthText);
+            _header.SetPill(c.Health, c.Health == HealthLevel.Good ? (c.RecordingNow ? "OK · Recording Now" : "OK") : c.HealthText);
             _header.Meta = "Updated " + Fmt.Clock(c.ReadAt);
             if (c.Health == HealthLevel.Warning || c.Health == HealthLevel.Critical) _banner.Show(c.Health, c.HealthDetail);
             else if (c.AppAnswered && c.History == null && c.HistoryError != null) _banner.Show(HealthLevel.Neutral, "No recording history: " + Fmt.Lower(c.HistoryError, string.Empty));
@@ -232,7 +232,7 @@ namespace EdgeRec.Plugin.Views
             }).ToList());
 
             List<DayTotal> days = Metrics.Days(new[] { c }, Fleet.HistoryDays);
-            _days.Subtitle = "What each day takes on the card · last " + Fleet.HistoryDays + " days · GB";
+            _days.Subtitle = "Space Used on the Card per Day · Last " + Fleet.HistoryDays + " Days · GB";
             _days.Note = perDay == null ? null : "Average " + Fmt.Bytes(perDay.Value) + " per day";
             _days.Footnote = Metrics.MissingDaysNote(days, true);
             _days.EmptyText = _hours.EmptyText == "No recording history yet." ? _hours.EmptyText : "No recordings on the card yet.";

@@ -27,25 +27,25 @@ namespace EdgeRecAxisDriver
             {
                 ImageSettings.Enum("StreamCodec", "codec", "Codec", "h264", new[] { "h264", "h265" }, new[] { "H.264", "H.265" }),
                 ImageSettings.Enum("StreamResolution", "resolution", "Resolution", "native", values.ToArray(), labels.ToArray()),
-                ImageSettings.Number("StreamFps", "fps", "Frames per second", 15, 1, 30),
-                ImageSettings.Enum("StreamZipstream", "zipstream", "Zipstream strength", "high",
+                ImageSettings.Number("StreamFps", "fps", "Frames per Second", 15, 1, 30),
+                ImageSettings.Enum("StreamZipstream", "zipstream", "Zipstream Strength", "high",
                     new[] { "off", "low", "medium", "high", "higher", "extreme" },
                     new[] { "Off", "Low", "Medium", "High", "Higher", "Extreme" }),
-                ImageSettings.Enum("StreamGopMode", "gop_mode", "GOP mode", "dynamic", new[] { "fixed", "dynamic" }, new[] { "Fixed", "Dynamic" }),
-                ImageSettings.Number("StreamGopLength", "gop_length", "GOP length in frames (lower limit when dynamic)", 30, 1, 1023),
-                ImageSettings.Number("StreamMaxGop", "max_gop", "Dynamic GOP upper limit in frames", 150, 1, 1023),
-                ImageSettings.Enum("StreamBitrateControl", "bitrate_control", "Bitrate control", "vbr",
+                ImageSettings.Enum("StreamGopMode", "gop_mode", "GOP Mode", "dynamic", new[] { "fixed", "dynamic" }, new[] { "Fixed", "Dynamic" }),
+                ImageSettings.Number("StreamGopLength", "gop_length", "GOP Length in Frames (Lower Limit When Dynamic)", 30, 1, 1023),
+                ImageSettings.Number("StreamMaxGop", "max_gop", "Dynamic GOP Upper Limit in Frames", 150, 1, 1023),
+                ImageSettings.Enum("StreamBitrateControl", "bitrate_control", "Bitrate Control", "vbr",
                     new[] { "vbr", "mbr", "abr" }, new[] { "Variable (VBR)", "Maximum (MBR)", "Average (ABR)" }),
-                ImageSettings.Number("StreamBitrate", "bitrate_kbps", "Bitrate for MBR/ABR, kbit/s", 0, 0, 100000),
+                ImageSettings.Number("StreamBitrate", "bitrate_kbps", "Bitrate for MBR/ABR (kbit/s)", 0, 0, 100000),
                 ImageSettings.Number("StreamCompression", "compression", "Compression", 30, 0, 100),
-                ImageSettings.Enum("StreamH264Profile", "h264_profile", "H.264 profile", "main",
+                ImageSettings.Enum("StreamH264Profile", "h264_profile", "H.264 Profile", "main",
                     new[] { "baseline", "main", "high" }, new[] { "Baseline", "Main", "High" }),
                 ImageSettings.Enum("Recording", "recording", "Recording", "people_vehicles",
                     new[] { "people_vehicles", "people", "vehicles", "continuous" },
                     new[] { "People and Vehicles", "People", "Vehicles", "Continuous" }),
-                ImageSettings.Number("RecordingPreBuffer", "pre_buffer_s", "Seconds kept before an object appears", 3, 0, 30),
-                ImageSettings.Number("RecordingPostBuffer", "post_buffer_s", "Seconds kept after the last object", 5, 0, 120),
-                ImageSettings.Enum("LiveAlign", "live_align", "Line up live boxes (holds live video until the analytics catch up)", "auto",
+                ImageSettings.Number("RecordingPreBuffer", "pre_buffer_s", "Seconds Kept Before an Object Appears", 3, 0, 30),
+                ImageSettings.Number("RecordingPostBuffer", "post_buffer_s", "Seconds Kept After the Last Object", 5, 0, 120),
+                ImageSettings.Enum("LiveAlign", "live_align", "Line Up Live Boxes (Holds Live Video Until the Analytics Catch Up)", "auto",
                     new[] { "auto", "off" }, new[] { "Auto", "Off" }),
             };
         }
@@ -76,7 +76,7 @@ namespace EdgeRecAxisDriver
             {
                 ImageSettings.Enum("SubStreamCodec", "sub_codec", "Codec", "h264", new[] { "h264", "h265" }, new[] { "H.264", "H.265" }),
                 ImageSettings.Enum("SubStreamResolution", "sub_resolution", "Resolution", "auto", values.ToArray(), labels.ToArray()),
-                ImageSettings.Number("SubStreamFps", "sub_fps", "Frames per second", 10, 1, 30),
+                ImageSettings.Number("SubStreamFps", "sub_fps", "Frames per Second", 10, 1, 30),
             };
         }
     }

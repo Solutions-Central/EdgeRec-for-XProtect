@@ -29,7 +29,7 @@ namespace EdgeRec.Plugin.Views
         private readonly RadioButton[] _kinds;
         private readonly ComboBox _scope = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
         private readonly ComboBox _period = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-        private readonly RadioButton _html = new RadioButton { Text = "Web page (HTML)", Checked = true, AutoSize = true };
+        private readonly RadioButton _html = new RadioButton { Text = "Web Page (HTML)", Checked = true, AutoSize = true };
         private readonly RadioButton _csv = new RadioButton { Text = "Spreadsheet (CSV)", AutoSize = true };
         private readonly TextBox _folder = new TextBox();
 
@@ -123,10 +123,10 @@ namespace EdgeRec.Plugin.Views
             if (product != null)
             {
                 int n = snapshot?.Cameras.Count(c => c.Product == product) ?? 0;
-                scopes.Add(new ReportScope { Label = product.Name + " cameras (" + n + ")", Name = product.Name + " cameras", Filter = c => c.Product == product });
+                scopes.Add(new ReportScope { Label = product.Name + " Cameras (" + n + ")", Name = product.Name + " Cameras", Filter = c => c.Product == product });
             }
 
-            scopes.Add(new ReportScope { Label = "All EdgeRec cameras (" + all + ")", Name = "All EdgeRec cameras", Filter = c => true });
+            scopes.Add(new ReportScope { Label = "All EdgeRec Cameras (" + all + ")", Name = "All EdgeRec Cameras", Filter = c => true });
             return scopes;
         }
 
@@ -160,7 +160,7 @@ namespace EdgeRec.Plugin.Views
 
         private void Browse()
         {
-            using (var dialog = new FolderBrowserDialog { Description = "Where to save EdgeRec reports", SelectedPath = Directory.Exists(_folder.Text) ? _folder.Text : DefaultFolder() })
+            using (var dialog = new FolderBrowserDialog { Description = "Where to save EdgeRec reports.", SelectedPath = Directory.Exists(_folder.Text) ? _folder.Text : DefaultFolder() })
             {
                 if (dialog.ShowDialog(this) == DialogResult.OK) _folder.Text = dialog.SelectedPath;
             }

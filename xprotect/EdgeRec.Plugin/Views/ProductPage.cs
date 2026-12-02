@@ -185,7 +185,7 @@ namespace EdgeRec.Plugin.Views
 
             Version latest = Updater.KnownVersion(_product);
             cell.Tag = null;
-            cell.Value = c.Error != null || !c.Enabled || c.AppVersion == null ? "–" : latest == null ? string.Empty : c.UpdateAvailable(latest) ? "Ready to update" : "Up to date";
+            cell.Value = c.Error != null || !c.Enabled || c.AppVersion == null ? "–" : latest == null ? string.Empty : c.UpdateAvailable(latest) ? "Ready to Update" : "Up to Date";
         }
 
         private void BindUpdates()

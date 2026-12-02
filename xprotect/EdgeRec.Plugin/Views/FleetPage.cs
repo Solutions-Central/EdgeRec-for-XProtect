@@ -22,7 +22,7 @@ namespace EdgeRec.Plugin.Views
         private readonly ColumnChart _written = new ColumnChart { Title = "Data Written per Day", LabelStep = 7 };
         private readonly ColumnChart _video = new ColumnChart { Title = "Video Recorded per Day", LabelStep = 7 };
         private readonly RowPanel _bars = new RowPanel(420, 2);
-        private readonly BarList _retention = new BarList { Title = "Recording Time on Card", Subtitle = "Days of video each card holds at its current rate, shortest first" };
+        private readonly BarList _retention = new BarList { Title = "Recording Time on Card", Subtitle = "Days of Video Each Card Holds at Its Current Rate · Shortest First" };
         private readonly BarList _cards = new BarList { Title = "SD Card Storage", Subtitle = "Used of total. Cards run near full by design; 5% is kept free.", Meter = true };
         private readonly TableCard _table = new TableCard { Title = "Cameras" };
         private readonly UiButton _refresh;
@@ -125,13 +125,13 @@ namespace EdgeRec.Plugin.Views
             string missing = Metrics.MissingDaysNote(days, cards.Count == 1);
             string noHistory = Metrics.NoHistoryNote(cams);
             string foot = string.Join(" ", new[] { missing, noHistory }.Where(s => s != null));
-            _written.Subtitle = "All EdgeRec cameras · last " + Fleet.HistoryDays + " days · GB";
+            _written.Subtitle = "All EdgeRec Cameras · Last " + Fleet.HistoryDays + " Days · GB";
             _written.Note = perDay == null ? null : "Average " + Fmt.Bytes(perDay.Value) + " per day";
             _written.Footnote = foot.Length == 0 ? null : foot;
             _written.EmptyText = n == 0 ? "No EdgeRec cameras yet." : "No recording history yet.";
             _written.SetPoints(Metrics.BytesPerDay(days));
             double? hoursPerDay = Metrics.PerDay(cams, Metrics.Seconds);
-            _video.Subtitle = "Hours of video kept on the cards · last " + Fleet.HistoryDays + " days";
+            _video.Subtitle = "Hours of Video on the Cards · Last " + Fleet.HistoryDays + " Days";
             _video.Note = hoursPerDay == null ? null : "Average " + Fmt.Hours(hoursPerDay.Value) + " per day";
             _video.Footnote = _written.Footnote;
             _video.EmptyText = _written.EmptyText;

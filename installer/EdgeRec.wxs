@@ -6,6 +6,8 @@
                          installs on cameras; the Recording Server is stopped while the files change and started again.
     Event Server      -> the EdgeRec plug-in (MIPPlugins\EdgeRec); the Event Server is restarted.
     Management Client -> the same plug-in, for Devices > EdgeRec (restart the Management Client to see it).
+    Management Server -> this installer on the Management Server's administrator download page, at the bottom, so the
+                         other computers can download it from there (DownloadPage.ps1).
   It upgrades "XProtect EdgeRec Axis" (0.7) in place: same upgrade code.
   Build: installer\build-msi.ps1.
 -->
@@ -28,13 +30,19 @@
     <Property Id="EVENTSERVER">
       <RegistrySearch Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\MilestoneEventServerService" Name="ImagePath" Type="raw" Bitness="always64" />
     </Property>
+    <Property Id="MANAGEMENTSERVER">
+      <RegistrySearch Root="HKLM" Key="SYSTEM\CurrentControlSet\Services\Milestone XProtect Management Server" Name="ImagePath" Type="raw" Bitness="always64" />
+    </Property>
     <Property Id="MANAGEMENTCLIENT">
       <RegistrySearch Root="HKLM" Key="SOFTWARE\VideoOS\ManagementClient\Installation" Name="InstallationFolder" Type="raw" Bitness="always64" />
     </Property>
-    <Launch Condition="Installed OR RECORDINGSERVER OR EVENTSERVER OR MANAGEMENTCLIENT"
-            Message="This computer has no XProtect Recording Server, Event Server or Management Client, so there is nothing for [ProductName] to install here. Run this installer on the computers that have them." />
+    <Launch Condition="Installed OR RECORDINGSERVER OR EVENTSERVER OR MANAGEMENTCLIENT OR MANAGEMENTSERVER"
+            Message="This computer has no XProtect Management Server, Recording Server, Event Server or Management Client, so there is nothing for [ProductName] to install here. Run this installer on the computers that have them." />
 
     <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="EdgeRecVendorDir" Name="EdgeRec">
+        <Directory Id="EdgeRecDir" Name="XProtect EdgeRec" />
+      </Directory>
       <Directory Id="MilestoneDir" Name="Milestone">
         <Directory Id="MipDriversDir" Name="MIPDrivers">
           <Directory Id="AxisDriverDir" Name="EdgeRecAxis" />
@@ -81,13 +89,24 @@
       </Component>
     </ComponentGroup>
 
-    <Feature Id="Driver" Title="EdgeRec drivers" Description="For the Recording Server: EdgeRec Axis." Level="1">
+    <!-- On the Management Server: the script that puts this installer on the administrator download page. -->
+    <ComponentGroup Id="DownloadPageFiles" Directory="EdgeRecDir">
+      <Component Id="DownloadPageScript" Bitness="always64">
+        <File Id="DownloadPageScript" Source="$(var.InstallerDir)\DownloadPage.ps1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Feature Id="Driver" Title="EdgeRec Drivers" Description="For the Recording Server: EdgeRec Axis." Level="1">
       <ComponentGroupRef Id="AxisDriverFiles" />
       <Level Value="0" Condition="NOT RECORDINGSERVER" />
     </Feature>
-    <Feature Id="Plugin" Title="EdgeRec plug-in" Description="For the Event Server and the Management Client." Level="1">
+    <Feature Id="Plugin" Title="EdgeRec Plug-in" Description="For the Event Server and the Management Client." Level="1">
       <ComponentGroupRef Id="PluginFiles" />
       <Level Value="0" Condition="NOT (EVENTSERVER OR MANAGEMENTCLIENT)" />
+    </Feature>
+    <Feature Id="DownloadPage" Title="Download Page" Description="For the Management Server: this installer on the administrator download page." Level="1">
+      <ComponentGroupRef Id="DownloadPageFiles" />
+      <Level Value="0" Condition="NOT MANAGEMENTSERVER" />
     </Feature>
 
     <!-- After the Recording Server stops, driver host processes it started can linger and keep the drivers' DLLs locked
@@ -95,8 +114,18 @@
     <SetProperty Id="EndDriverHosts" Before="EndDriverHosts" Sequence="execute"
                  Value="&quot;[System64Folder]taskkill.exe&quot; /F /IM VideoOS.IO.Drivers.DriverFrameworkProcess.exe" />
     <CustomAction Id="EndDriverHosts" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <!-- The download page: added after the files are in place (from the .msi being installed), removed before they go. -->
+    <SetProperty Id="AddToDownloadPage" Before="AddToDownloadPage" Sequence="execute"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[EdgeRecDir]DownloadPage.ps1&quot; -Add -Version &quot;[ProductVersion]&quot; -Installer &quot;[OriginalDatabase]&quot; -Log &quot;[CommonAppDataFolder]EdgeRec\download-page.log&quot;" />
+    <CustomAction Id="AddToDownloadPage" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+    <SetProperty Id="RemoveFromDownloadPage" Before="RemoveFromDownloadPage" Sequence="execute"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoProfile -ExecutionPolicy Bypass -File &quot;[EdgeRecDir]DownloadPage.ps1&quot; -Remove -Log &quot;[CommonAppDataFolder]EdgeRec\download-page.log&quot;" />
+    <CustomAction Id="RemoveFromDownloadPage" BinaryRef="Wix4UtilCA_X64" DllEntry="WixQuietExec" Execute="deferred" Impersonate="no" Return="ignore" />
+
     <InstallExecuteSequence>
       <Custom Action="EndDriverHosts" After="StopServices" Condition="(&amp;Driver=3) OR (!Driver=3)" />
+      <Custom Action="RemoveFromDownloadPage" Before="RemoveFiles" Condition="(!DownloadPage=3) AND (&amp;DownloadPage=2)" />
+      <Custom Action="AddToDownloadPage" After="InstallFiles" Condition="&amp;DownloadPage=3" />
     </InstallExecuteSequence>
 
     <ui:WixUI Id="WixUI_Minimal" />

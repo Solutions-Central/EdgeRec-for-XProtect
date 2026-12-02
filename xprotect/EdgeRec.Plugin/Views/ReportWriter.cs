@@ -73,13 +73,13 @@ namespace EdgeRec.Plugin.Views
                 .Append(E(_scope)).Append(" · ").Append(E(FirstDay.ToString("MMMM d", CultureInfo.CurrentCulture) + " – " + DateTime.Today.ToString("MMMM d, yyyy", CultureInfo.CurrentCulture)))
                 .Append("</div></div><div class=\"meta\">");
             if (!string.IsNullOrEmpty(_site)) h.Append("<span>Site: ").Append(E(_site)).Append("</span>");
-            h.Append("<span>Created ").Append(E(DateTime.Now.ToString("MMMM d, yyyy, h:mm tt", CultureInfo.CurrentCulture))).Append("</span>");
-            h.Append("<span>Cameras read ").Append(E(Fmt.When(ReadAt))).Append("</span></div></header>");
+            h.Append("<span>Created: ").Append(E(DateTime.Now.ToString("MMMM d, yyyy, h:mm tt", CultureInfo.CurrentCulture))).Append("</span>");
+            h.Append("<span>Cameras Read: ").Append(E(Fmt.When(ReadAt))).Append("</span></div></header>");
             if (_kind.Summary) Summary(h);
             if (_kind.Storage) Storage(h);
             if (_kind.History) History(h);
             if (_kind.Health) Health(h);
-            h.Append("<footer><span>XProtect EdgeRec · Management Client plug-in ").Append(E(typeof(ReportWriter).Assembly.GetName().Version.ToString(3))).Append("</span>");
+            h.Append("<footer><span>XProtect EdgeRec · Management Client Plug-in ").Append(E(typeof(ReportWriter).Assembly.GetName().Version.ToString(3))).Append("</span>");
             h.Append("<span>Times are local to the computer that created the report.</span></footer></main></body></html>");
             return h.ToString();
         }
@@ -163,8 +163,8 @@ namespace EdgeRec.Plugin.Views
         private void History(StringBuilder h)
         {
             h.Append("<section><h2>Recording History</h2>");
-            Columns(h, "Data written per day · GB", _totals.Select(d => (d.Day, d.Bytes == null ? (double?)null : Fmt.Gigabytes(d.Bytes.Value), d.Bytes == null ? "No recordings left" : Fmt.Bytes(d.Bytes.Value))).ToList());
-            Columns(h, "Video recorded per day · hours", _totals.Select(d => (d.Day, d.Seconds == null ? (double?)null : d.Seconds.Value / 3600, d.Seconds == null ? "No recordings left" : Fmt.Hours(d.Seconds.Value))).ToList());
+            Columns(h, "Data Written per Day · GB", _totals.Select(d => (d.Day, d.Bytes == null ? (double?)null : Fmt.Gigabytes(d.Bytes.Value), d.Bytes == null ? "No recordings left" : Fmt.Bytes(d.Bytes.Value))).ToList());
+            Columns(h, "Video Recorded per Day · Hours", _totals.Select(d => (d.Day, d.Seconds == null ? (double?)null : d.Seconds.Value / 3600, d.Seconds == null ? "No recordings left" : Fmt.Hours(d.Seconds.Value))).ToList());
             string missing = Metrics.MissingDaysNote(_totals, _cams.Count(c => c.HasCard) == 1);
             string none = Metrics.NoHistoryNote(_cams);
             if (missing != null || none != null) h.Append("<p class=\"note\">").Append(E(string.Join(" ", new[] { missing, none }.Where(x => x != null)))).Append("</p>");

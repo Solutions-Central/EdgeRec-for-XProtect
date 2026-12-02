@@ -6,34 +6,35 @@ EdgeRec turns each camera's SD card into the recorder for Milestone XProtect. Th
 video and analytics metadata to the card; XProtect plays recordings back from the card, shows live video from the
 camera, and records only the metadata (for metadata search). No video is stored on the recording server.
 
-## Camera families
+## Camera Families
 
-| Family | Status | Camera side |
+| Family | Status | Camera Side |
 |--------|--------|-------------|
 | **EdgeRec Axis** | Available | Camera app (ACAP) for AXIS OS 12, ARTPEC-8/9 (aarch64), shown on the camera as "XProtect EdgeRec Axis" |
-| EdgeRec Hanwha | Planned | Camera app for Hanwha Vision cameras |
-| EdgeRec Bosch | Planned | Camera app for Bosch cameras |
-| EdgeRec i-PRO | Planned | Camera app for i-PRO cameras |
-| EdgeRec ONVIF | Planned | No app: the camera's own SD card recording (ONVIF Profile G) |
+| Others to follow | | |
 
-Every family uses the same XProtect plug-in, the same Management Client pages and the same installer; each has its
-own XProtect driver and camera app.
+Every family uses the same XProtect plug-in, the same Management Client pages and the same single installer; each has
+its own XProtect driver and camera app.
 
 ## Installing
 
-Download **`XProtect-EdgeRec-<version>.msi`** from [Releases](../../releases) and run it on every computer that has an
-XProtect Recording Server, Event Server or Management Client. The one installer looks at what XProtect has on the
-computer and installs only what it needs (it never restarts the computer):
+XProtect EdgeRec is a single installer per server: download **`XProtect-EdgeRec-<version>.msi`** from
+[Releases](../../releases) and run it on each XProtect server and Management Client computer. It looks at what XProtect
+has on the computer and installs only what that computer needs (it never restarts the computer). Install it on the
+Management Server first: it adds itself to the bottom of the Management Server's administrator download page
+(`http://<management server>/installation/admin/`), where the Recording Server, Event Server and Management Client
+computers can download it.
 
-| On a computer with | It installs | And |
+| On a Computer With | It Installs | And |
 |--------------------|-------------|-----|
+| Management Server | the installer on the administrator download page | |
 | Recording Server | the EdgeRec drivers, each with the camera app it puts on cameras | restarts the Recording Server |
 | Event Server | the EdgeRec plug-in (sets up newly added cameras) | restarts the Event Server |
 | Management Client | the EdgeRec plug-in (Devices → EdgeRec) | restart the Management Client to see it |
 
 It upgrades XProtect EdgeRec Axis 0.7 in place.
 
-**Adding Axis cameras:** Management Client → Add hardware → Manual → driver **EdgeRec Axis** (group EdgeRec), with an
+**Adding Axis cameras:** Management Client → Add Hardware → Manual → driver **EdgeRec Axis** (group EdgeRec), with an
 administrator login of the camera. The driver installs the camera app; the plug-in sets the camera up (no recording on
 the recording server, playback from the SD card, both live streams "When needed", metadata recorded for search).
 Each camera needs an SD card. Until the app is signed by Axis, the camera must allow unsigned apps (camera web page →
@@ -55,14 +56,14 @@ To update the XProtect side, run the newer MSI.
 
 ## Repository
 
-| Folder | What it is |
+| Folder | What It Is |
 |--------|-----------|
 | `cameras/axis/` | EdgeRec Axis camera app (C, Axis ACAP Native SDK); `build.sh` builds it in Docker; `tools/` camera test scripts |
 | `xprotect/EdgeRec.Plugin/` | The EdgeRec plug-in (Event Server and Management Client), for every family; `Products.cs` lists the families |
 | `xprotect/axis/` | EdgeRec Axis on the XProtect side: `EdgeRecAxisDriver` (MIP Driver Framework), `EdgeRecAxis.Client` (camera API client), `EdgeRecAxis.Probe` (test tool) |
 | `xprotect/tools/` | `EdgeRec.XpCheck` (checks a site through the MIP SDK; renders the Management Client pages), install and configuration scripts |
 | `xprotect/lib/` | Compiled `XpMetadata.Core` (used when `../xp-metadata` is not checked out next to this repository) |
-| `installer/` | The XProtect EdgeRec MSI (WiX 5) |
+| `installer/` | The XProtect EdgeRec single installer (WiX 5) and `DownloadPage.ps1`, which puts it on the Management Server's download page |
 | `docs/FORMAT.md` | The EdgeRec camera API and recording format every camera app implements |
 | `VERSION` | The suite version (each camera app has its own) |
 
@@ -76,6 +77,6 @@ ignores.
 By hand: `cameras/axis/build.sh` (Linux with Docker) → `cameras/axis/build/XProtect_EdgeRec_Axis_<version>_aarch64.eap`,
 then on Windows with the .NET SDK and WiX 5: `installer\build-msi.ps1` → `dist\`.
 
-**Adding a camera family:** a camera app under `cameras/<family>/` that implements [docs/FORMAT.md](docs/FORMAT.md), a
+**Adding a Camera Family:** a camera app under `cameras/<family>/` that implements [docs/FORMAT.md](docs/FORMAT.md), a
 driver under `xprotect/<family>/` that answers the same driver commands under its own prefix, an entry in
 `xprotect/EdgeRec.Plugin/Products.cs`, the family in the workflow's matrix, and its files in `installer/EdgeRec.wxs`.
