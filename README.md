@@ -1,8 +1,10 @@
 # XProtect EdgeRec
 
+A Solutions Central solution.
+
 EdgeRec provides on camera SD Card recording to save server hardware resources that would have otherwise been needed for motion detection and video storage.
 
-EdgeRec turns each camera's SD card into the recorder for Milestone XProtect. The camera records its own H.264/H.265
+EdgeRec turns each camera's SD card into the recorder for XProtect. The camera records its own H.264/H.265
 video and analytics metadata to the card; XProtect plays recordings back from the card, shows live video from the
 camera, and records only the metadata (for metadata search). No video is stored on the recording server.
 

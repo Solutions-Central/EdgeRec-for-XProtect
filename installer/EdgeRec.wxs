@@ -13,9 +13,9 @@
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs" xmlns:ui="http://wixtoolset.org/schemas/v4/wxs/ui"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
-  <Package Name="XProtect EdgeRec" Manufacturer="EdgeRec" Version="$(var.Version)"
+  <Package Name="XProtect EdgeRec" Manufacturer="Solutions Central" Version="$(var.Version)"
            UpgradeCode="3f0a7c52-9b1e-4d2a-8c6f-5e4b2a1d9c73" Scope="perMachine" Compressed="yes" InstallerVersion="500">
-    <SummaryInformation Description="XProtect EdgeRec: recording on the cameras' SD cards for Milestone XProtect" />
+    <SummaryInformation Description="XProtect EdgeRec: recording on the cameras' SD cards for XProtect" />
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed." />
     <!-- Never restart the computer: these are XProtect servers. A file that is still locked is replaced at the next
          restart the administrator chooses (msiexec then reports 3010). -->

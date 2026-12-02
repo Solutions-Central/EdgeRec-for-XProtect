@@ -30,7 +30,7 @@ namespace EdgeRec.Plugin
 
         public override string Name => "EdgeRec";
 
-        public override string Manufacturer => "EdgeRec";
+        public override string Manufacturer => "Solutions Central";
 
         public override string VersionString => typeof(EdgeRecPluginDefinition).Assembly.GetName().Version.ToString();
 

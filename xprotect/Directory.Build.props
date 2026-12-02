@@ -5,6 +5,8 @@
     <Deterministic>true</Deterministic>
     <Version>0.1.0</Version>
     <Product>XProtect EdgeRec</Product>
+    <Company>Solutions Central</Company>
+    <Copyright>Copyright © 2026 Solutions Central</Copyright>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
 </Project>
