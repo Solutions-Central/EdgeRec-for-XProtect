@@ -46,6 +46,8 @@ namespace EdgeRecBosch.Probe
                         return Stream(login, args, replay: false);
                     case "replay":
                         return Stream(login, args, replay: true);
+                    case "cursor":
+                        return Cursor(login, Utc(args[2]), int.Parse(args[3], CultureInfo.InvariantCulture), args.Contains("--meta"));
                     default:
                         Console.Error.WriteLine("unknown command " + args[1]);
                         return 2;
@@ -194,6 +196,49 @@ namespace EdgeRecBosch.Probe
                 }
             }
 
+            return 0;
+        }
+
+        /// <summary>Plays like the recording server does: AtOrBefore(t), then After(previous group) n times, then a few jumps.</summary>
+        private static int Cursor(BoschLogin login, DateTime t, int groups, bool metadata)
+        {
+            using var camera = new BoschCamera(login);
+            var sw = Stopwatch.StartNew();
+            RtspTunnel.Trace = Environment.GetEnvironmentVariable("EDGEREC_TRACE") == "1" ? (Action<string>)(s => Console.WriteLine($"  {sw.ElapsedMilliseconds,6} ms  {s}")) : null;
+            MediaReader.PacketTrace = Environment.GetEnvironmentVariable("EDGEREC_PACKETS") == "1" ? (Action<string>)(s => Console.WriteLine("    " + s)) : null;
+            camera.Connect();
+            Console.WriteLine($"connected in {sw.ElapsedMilliseconds} ms: {camera.Device.Model}, main {camera.Main}, sub {camera.Sub}, UTC offset {camera.UtcOffset}, MAC {camera.MacAddress}");
+            using var cursor = new ReplayCursor(camera, metadata);
+            void Step(string what, Func<FrameGroup?> move)
+            {
+                sw.Restart();
+                FrameGroup? g = move();
+                Console.WriteLine($"  {what,-34} -> {(g == null ? "none" : g.ToString()),-30} next {cursor.NextStartUtc:HH:mm:ss.fff}  {sw.ElapsedMilliseconds,5} ms  seeks {cursor.Seeks}");
+            }
+
+            Step("AtOrBefore " + t.ToString("HH:mm:ss.fff"), () => cursor.AtOrBefore(t));
+            for (int i = 0; i < groups && cursor.Current != null; i++)
+            {
+                DateTime from = cursor.Current.StartUtc;
+                Step("After " + from.ToString("HH:mm:ss.fff"), () => cursor.After(from));
+            }
+
+            DateTime back = t.AddSeconds(-30), gap = t.AddMinutes(17), ahead = t.AddMinutes(3);
+            Step("AtOrBefore " + back.ToString("HH:mm:ss.fff") + " (back)", () => cursor.AtOrBefore(back));
+            Step("AtOrBefore " + gap.ToString("HH:mm:ss.fff") + " (later)", () => cursor.AtOrBefore(gap));
+            Step("AtOrAfter " + ahead.ToString("HH:mm:ss.fff"), () => cursor.AtOrAfter(ahead));
+            if (cursor.Current != null)
+            {
+                DateTime s = cursor.Current.StartUtc;
+                Step("Before " + s.ToString("HH:mm:ss.fff"), () => cursor.Before(s));
+            }
+
+            sw.Restart();
+            IReadOnlyList<TimeRange> r1 = camera.GetRanges(t.AddHours(-1), t.AddHours(1));
+            long ms1 = sw.ElapsedMilliseconds;
+            sw.Restart();
+            IReadOnlyList<TimeRange> r2 = camera.GetRanges(t.AddMinutes(-30), t.AddMinutes(30));
+            Console.WriteLine($"ranges +-1 h: {r1.Count} in {ms1} ms; +-30 min (cached): {r2.Count} in {sw.ElapsedMilliseconds} ms");
             return 0;
         }
 

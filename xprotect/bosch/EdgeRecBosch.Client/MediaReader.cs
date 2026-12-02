@@ -215,7 +215,7 @@ namespace EdgeRecBosch.Client
                     RtpPacket? m = RtpPacket.Parse(packet.Data);
                     if (m == null || Stale(m)) return;
                     MediaFrame? doc = _metadata.Add(m, _metadataClock.ToUtc);
-                    if (doc != null) _ready.Enqueue(doc);
+                    if (doc != null) _ready.Enqueue(WholeMs(doc));
                     break;
                 case MetadataChannel + 1:
                     _metadataClock.OnRtcp(packet.Data);
@@ -246,7 +246,17 @@ namespace EdgeRecBosch.Client
             }
 
             MediaFrame? frame = dp.Add(p, _videoClock.ToUtc);
-            if (frame != null) _ready.Enqueue(frame);
+            if (frame != null) _ready.Enqueue(WholeMs(frame));
+        }
+
+        /// <summary>
+        /// Frame times in whole milliseconds, as XProtect keeps them. Otherwise XProtect's "the group after the one that
+        /// starts at T" (T cut to the millisecond) would find the same group again.
+        /// </summary>
+        private static MediaFrame WholeMs(MediaFrame f)
+        {
+            f.Utc = new DateTime(f.Utc.Ticks - (f.Utc.Ticks % TimeSpan.TicksPerMillisecond), DateTimeKind.Utc);
+            return f;
         }
 
         /// <summary>

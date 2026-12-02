@@ -16,7 +16,7 @@ namespace EdgeRec.Plugin
         {
             Id = new Guid("3b8a6e52-7d14-4c39-a0f2-6e9d1c4b7a28"),
             Name = "EdgeRec Axis",
-            DriverId = EdgeRecAxisProfile.DriverId,
+            DriverId = EdgeRecProfile.AxisDriverId,
             CommandPrefix = "EdgeRecAxis",
             FirmwareName = "AXIS OS",
             AppName = "EdgeRec for XProtect",

@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- MIP Driver Framework driver for Bosch cameras: the camera's own SD card recording is the recorder (Bosch cameras run
+       no third-party code). Deploy EdgeRecBoschDriver.def, EdgeRecBoschDriver.dll, EdgeRecBosch.Client.dll and
+       XpMetadata.Core.dll to %ProgramFiles%\Milestone\MIPDrivers\EdgeRecBosch\ on the recording server.
+       The Milestone assemblies come from the recording server itself, so they are not copied to the output. -->
+  <PropertyGroup>
+    <TargetFramework>net48</TargetFramework>
+    <AssemblyName>EdgeRecBoschDriver</AssemblyName>
+    <RootNamespace>EdgeRecBoschDriver</RootNamespace>
+    <Nullable>disable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="MilestoneSystems.VideoOS.Platform.DriverFramework" Version="26.1.2" ExcludeAssets="runtime" />
+    <ProjectReference Include="..\EdgeRecBosch.Client\EdgeRecBosch.Client.csproj" />
+    <Reference Include="System.Drawing" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <!-- Bosch analytics are ONVIF already; XpMetadata.Core normalises them the same way as the other brands' metadata. It
+       comes from the xp-metadata repository when that is checked out next to this one, else from its compiled copy. -->
+  <ItemGroup Condition="Exists('..\..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj')">
+    <ProjectReference Include="..\..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj" />
+  </ItemGroup>
+  <ItemGroup Condition="!Exists('..\..\..\..\xp-metadata\src\XpMetadata.Core\XpMetadata.Core.csproj')">
+    <Reference Include="XpMetadata.Core">
+      <HintPath>..\..\lib\XpMetadata.Core.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Update="EdgeRecBoschDriver.def" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

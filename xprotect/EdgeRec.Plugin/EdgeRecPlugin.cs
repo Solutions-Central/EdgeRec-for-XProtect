@@ -14,7 +14,7 @@ namespace EdgeRec.Plugin
 {
     /// <summary>
     /// The EdgeRec plug-in, for every EdgeRec camera family. In the Event Server it gives every camera and metadata device on
-    /// an EdgeRec driver its XProtect settings (EdgeRec Axis: <see cref="EdgeRecAxisProfile"/>) once, when it first appears,
+    /// an EdgeRec driver its XProtect settings (<see cref="EdgeRecProfile"/>) once, when it first appears,
     /// and turns on adaptive streaming in the Smart Client profiles once. In the Management Client it adds the "EdgeRec" node under Devices:
     /// every EdgeRec camera with storage, recording history and health, each product with its camera app updates
     /// (from the GitHub releases), each camera's page, and reports (see <see cref="EdgeRecTree"/>).
@@ -162,17 +162,17 @@ namespace EdgeRec.Plugin
             // Once per installation, so an administrator can still change it later.
             if (!_applied.Contains(SmartClientDefaults))
             {
-                List<string> changes = EdgeRecAxisProfile.EnableAdaptiveStreaming(site, false);
+                List<string> changes = EdgeRecProfile.EnableAdaptiveStreaming(site, false);
                 _applied.Add(SmartClientDefaults);
                 Log(false, "Smart Client profiles: {0}", changes.Count == 0 ? "adaptive streaming already on and unlocked" : string.Join(", ", changes));
             }
 
-            foreach (Hardware hw in EdgeRecAxisProfile.EdgeRecAxisHardware(site))
+            foreach (Hardware hw in EdgeRecProfile.EdgeRecHardware(site))
             {
                 foreach (Camera camera in hw.CameraFolder.Cameras)
-                    pending |= Handle(camera.Id, camera.DisplayName, "camera", startup, now, dry => EdgeRecAxisProfile.ApplyCamera(camera, dry));
+                    pending |= Handle(camera.Id, camera.DisplayName, "camera", startup, now, dry => EdgeRecProfile.ApplyCamera(camera, dry));
                 foreach (Metadata metadata in hw.MetadataFolder.Metadatas)
-                    pending |= Handle(metadata.Id, metadata.DisplayName, "metadata", startup, now, dry => EdgeRecAxisProfile.ApplyMetadata(metadata, dry));
+                    pending |= Handle(metadata.Id, metadata.DisplayName, "metadata", startup, now, dry => EdgeRecProfile.ApplyMetadata(metadata, dry));
             }
 
             return pending;

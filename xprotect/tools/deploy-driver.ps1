@@ -1,9 +1,13 @@
-param([string]$Source = 'C:\rsre\drv')
-# Runs ON the recording server: installs the EdgeRec Axis MIP driver (with the camera app it installs on cameras)
-# and restarts the Recording Server service.
+param(
+  [string]$Source = 'C:\rsre\drv',
+  [ValidateSet('EdgeRecAxis', 'EdgeRecBosch')] [string]$Driver = 'EdgeRecAxis'
+)
+# Runs ON the recording server: installs an EdgeRec MIP driver (EdgeRec Axis comes with the camera app it installs on
+# cameras) and restarts the Recording Server service.
 $ErrorActionPreference = 'Stop'
 $drivers = Join-Path $env:ProgramFiles 'Milestone\MIPDrivers'
-$dest = Join-Path $drivers 'EdgeRecAxis'
+$dest = Join-Path $drivers $Driver
+$def = "${Driver}Driver.def"
 $svc  = 'Milestone XProtect Recording Server'
 
 "stopping '$svc'"
@@ -16,7 +20,7 @@ foreach ($proc in @(Get-CimInstance Win32_Process | Where-Object { $_.Name -like
   $arg = (($proc.CommandLine -split '\s+') | Where-Object { $_ })[-1].Trim('"')
   $arg += '=' * ((4 - $arg.Length % 4) % 4)
   try { $info = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($arg)) } catch { continue }
-  if ($info -like '*EdgeRecAxisDriver.def*') {
+  if ($info -like "*$def*") {
     "stopping leftover driver process $($proc.ProcessId)"
     Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
   }

@@ -463,7 +463,7 @@ namespace EdgeRec.XpCheck
         private static int StreamTask(string cameraId)
         {
             var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
-            foreach (var hw in EdgeRec.Plugin.EdgeRecAxisProfile.EdgeRecAxisHardware(site))
+            foreach (var hw in EdgeRec.Plugin.EdgeRecProfile.EdgeRecHardware(site))
             {
                 foreach (var c in hw.CameraFolder.Cameras)
                 {
@@ -496,20 +496,20 @@ namespace EdgeRec.XpCheck
         {
             var site = new VideoOS.Platform.ConfigurationItems.ManagementServer(EnvironmentManager.Instance.MasterSite.ServerId);
             int n = 0;
-            foreach (var hw in EdgeRec.Plugin.EdgeRecAxisProfile.EdgeRecAxisHardware(site))
+            foreach (var hw in EdgeRec.Plugin.EdgeRecProfile.EdgeRecHardware(site))
             {
                 n++;
                 Console.WriteLine($"hardware {hw.DisplayName} ({hw.Id}), enabled {hw.Enabled}, driver path {hw.HardwareDriverPath}");
                 string mode = apply ? "" : " (dry run)";
                 foreach (var c in hw.CameraFolder.Cameras)
                 {
-                    var changes = EdgeRec.Plugin.EdgeRecAxisProfile.ApplyCamera(c, !apply);
+                    var changes = EdgeRec.Plugin.EdgeRecProfile.ApplyCamera(c, !apply);
                     Console.WriteLine($"  camera   {c.DisplayName} ({c.Id}): {(changes.Count == 0 ? "already set up" : string.Join(", ", changes) + mode)}");
                 }
 
                 foreach (var m in hw.MetadataFolder.Metadatas)
                 {
-                    var changes = EdgeRec.Plugin.EdgeRecAxisProfile.ApplyMetadata(m, !apply);
+                    var changes = EdgeRec.Plugin.EdgeRecProfile.ApplyMetadata(m, !apply);
                     Console.WriteLine($"  metadata {m.DisplayName} ({m.Id}): {(changes.Count == 0 ? "already set up" : string.Join(", ", changes) + mode)}");
                 }
             }

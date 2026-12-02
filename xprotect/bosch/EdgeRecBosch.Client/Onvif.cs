@@ -185,10 +185,23 @@ namespace EdgeRecBosch.Client
             return PathOf(Text(r, "Uri"));
         }
 
-        public IReadOnlyList<string> GetRecordingTokens()
+        public IReadOnlyList<string> GetRecordingTokens() => GetRecordingVideoTracks().Select(kv => kv.Key).ToList();
+
+        /// <summary>Each recording's token with the token of its video track (empty if it has none).</summary>
+        public IReadOnlyList<KeyValuePair<string, string>> GetRecordingVideoTracks()
         {
             XElement r = Call(Recording, "<trc:GetRecordings/>");
-            return r.Elements().Where(e => e.Name.LocalName == "RecordingItem").Select(e => Text(e, "RecordingToken", deep: false)).ToList();
+            var list = new List<KeyValuePair<string, string>>();
+            foreach (XElement item in r.Elements().Where(e => e.Name.LocalName == "RecordingItem"))
+            {
+                string video = item.Descendants().Where(e => e.Name.LocalName == "Track")
+                    .Where(t => Text(t, "TrackType") == "Video")
+                    .Select(t => Text(t, "TrackToken", deep: false))
+                    .FirstOrDefault() ?? string.Empty;
+                list.Add(new KeyValuePair<string, string>(Text(item, "RecordingToken", deep: false), video));
+            }
+
+            return list;
         }
 
         public RecordingInfo GetRecordingInformation(string recordingToken)
