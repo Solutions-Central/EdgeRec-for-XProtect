@@ -66,12 +66,11 @@ namespace EdgeRecBosch.Client
         }
 
         /// <summary>
-        /// The codecs a stream offers that XProtect plays in full, best first ("H265", "H264"). XProtect shows only the
-        /// I- and P-frames of a stream with B-frames (a third of them with Bosch's IBBP), and Bosch's H.265 has
-        /// B-frames unless the camera offers its "H.265 without B-frames" mode, so H.265 counts only then.
+        /// The codecs a stream offers that EdgeRec plays, best first ("H265", "H264"). Either is kept free of B-frames
+        /// (XProtect shows only the I- and P-frames of a stream with B-frames: a third of them with Bosch's IBBP).
         /// </summary>
         public IReadOnlyList<string> Codecs(bool main) =>
-            Playable.Where(c => (main ? MainOptions : SubOptions).Any(o => Same(o.Encoding, c)) && (!Same(c, "H265") || H265WithoutBFrames)).ToList();
+            Playable.Where(c => (main ? MainOptions : SubOptions).Any(o => Same(o.Encoding, c))).ToList();
 
         /// <summary>The camera offers H.265 without B-frames (CONF_CODER_VIDEO_OPERATION_MODE_OPTIONS lists 0x103).</summary>
         public bool H265WithoutBFrames
@@ -115,18 +114,47 @@ namespace EdgeRecBosch.Client
             foreach (bool main in new[] { true, false })
             {
                 EncoderConfig? e = main ? MainEncoder : SubEncoder;
-                if (e == null) continue;
-                if (Same(e.Encoding, "H265") && !H265WithoutBFrames) changes.AddRange(ApplyStream(main, new StreamChoice { Codec = "h264" }));
-                else if (Same(e.Encoding, "H264") && NoBFrames(e.Token)) changes.Add((main ? "recording" : "small live") + " stream without B-frames");
+                if (e == null || !NoBFrames(e.Token)) continue;
+
+                // The GOP structure takes effect when the encoder starts: restart it with a codec change and back.
+                RestartEncoder(main);
+                changes.Add((main ? "recording" : "small live") + " stream without B-frames (encoder restarted)");
             }
 
             return changes;
         }
 
         /// <summary>
-        /// Sets the H.264 GOP structure of the encoder preset a stream runs to IP (no B-frames), as Bosch keeps it per
-        /// preset (CONF_MPEG4_AVC_GOP_STRUCTURE; the stream's preset from CONF_VIDEO_H264_ENC_CURRENT_PROFILE). True if
-        /// it changed. Bosch's encoder configuration tokens end in the stream number (EncCfg_L1S4 = stream 4).
+        /// Restarts a stream's encoder (a codec change and back, with recording paused: Bosch changes codecs only with
+        /// recording off) so that a new GOP structure takes effect. Live viewers of the stream reconnect.
+        /// </summary>
+        private void RestartEncoder(bool main)
+        {
+            EncoderConfig current = (main ? MainEncoder : SubEncoder) ?? throw new InvalidOperationException("no such stream");
+            string? other = Codecs(main).FirstOrDefault(c => !Same(c, current.Encoding));
+            if (other == null) return; // one codec only: the setting waits for the next codec change or camera restart
+            EncoderOption? opt = (main ? MainOptions : SubOptions).FirstOrDefault(o => Same(o.Encoding, other));
+            EncoderConfig away = current.Clone();
+            away.Encoding = other;
+            if (opt != null && opt.Profiles.Count > 0 && !opt.Profiles.Contains(away.Profile)) away.Profile = opt.Profiles[0];
+            bool pause = RecordingOn() == true;
+            if (pause) SetRecordingOn(false);
+            try
+            {
+                Onvif.SetVideoEncoderConfiguration(away);
+                Onvif.SetVideoEncoderConfiguration(current);
+            }
+            finally
+            {
+                if (pause) SetRecordingOn(true);
+            }
+        }
+
+        /// <summary>
+        /// Sets the GOP structure of the encoder preset a stream runs to IP (no B-frames), as Bosch keeps it per preset
+        /// (CONF_MPEG4_AVC_GOP_STRUCTURE; the stream's preset from CONF_VIDEO_H264_ENC_CURRENT_PROFILE). It applies to
+        /// H.265 as well (FLEXIDOME 5100i, firmware 9.80), but only from the next encoder start. True if it changed.
+        /// Bosch's encoder configuration tokens end in the stream number (EncCfg_L1S4 = stream 4).
         /// </summary>
         private bool NoBFrames(string encoderToken)
         {
@@ -187,18 +215,20 @@ namespace EdgeRecBosch.Client
                 if (choice.Quality.HasValue) want.Quality = Math.Max(opt.QualityMin, Math.Min(opt.QualityMax, choice.Quality.Value));
             }
 
-            if (want.SameAs(current)) return new List<string>();
+            // No B-frames (XProtect would show a third of the frames): IP on the stream's preset BEFORE the encoder
+            // (re)starts, which a codec change does; without a codec change the encoder is restarted for it.
+            bool gopChanged = NoBFrames(want.Token);
+            bool codecChange = !Same(want.Encoding, current.Encoding);
+            if (want.SameAs(current) && !gopChanged) return new List<string>();
 
-            bool pause = !Same(want.Encoding, current.Encoding) && RecordingOn() == true;
+            bool pause = codecChange && RecordingOn() == true;
             if (pause) SetRecordingOn(false);
             try
             {
                 Onvif.SetVideoEncoderConfiguration(want);
 
-                // No B-frames (XProtect would show a third of the frames): IP for H.264; for H.265 the camera's
-                // "without B-frames" mode, where it has one (not on firmware 9.80 FLEXIDOME 5100i: untried).
-                if (Same(want.Encoding, "H264")) NoBFrames(want.Token);
-                else if (Same(want.Encoding, "H265") && H265WithoutBFrames && StreamNumber(want.Token) is int coder)
+                // Where the camera has an H.265 mode without B-frames, use it (untried: FLEXIDOME 5100i 9.80 has none).
+                if (Same(want.Encoding, "H265") && H265WithoutBFrames && StreamNumber(want.Token) is int coder)
                     RcpWrite(CoderMode, "T_DWORD", "0x103", coder);
             }
             finally
@@ -207,9 +237,14 @@ namespace EdgeRecBosch.Client
             }
 
             ReadEncoders();
+            if (gopChanged && !codecChange) RestartEncoder(main);
             RefreshProfiles();
             EncoderConfig now = (main ? MainEncoder : SubEncoder) ?? want;
-            return new List<string> { (main ? "recording stream " : "small live stream ") + now + (pause ? " (recording paused for the codec change)" : string.Empty) };
+            return new List<string>
+            {
+                (main ? "recording stream " : "small live stream ") + now +
+                (pause ? " (recording paused for the codec change)" : gopChanged && !codecChange ? " (encoder restarted to turn B-frames off)" : string.Empty),
+            };
         }
 
         /// <summary>Re-reads the profiles (sizes and codecs change with the encoder settings; the stream paths do not).</summary>
