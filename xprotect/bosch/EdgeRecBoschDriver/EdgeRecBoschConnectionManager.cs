@@ -131,6 +131,18 @@ namespace EdgeRecBoschDriver
             {
                 Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not set up SD card recording: {0}", ex.Message);
             }
+
+            // What XProtect's settings start from (recording mode, bitrate settings, image), read once here.
+            try
+            {
+                CameraSnapshot s = camera.ReadSnapshot();
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "camera settings: recording {0} ({1} s before, {2} s after), bitrate optimization {3}, average bitrate {4} (not an error)",
+                    s.RecordingMode, s.PreSeconds, s.PostSeconds, s.MainOptimization, s.AveragingSeconds > 0 ? s.TargetKbps + " kbit/s" : "off");
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not read the camera's settings: {0}", ex.Message);
+            }
         }
 
         private void OnSettingsChanged(object sender, SettingsChangedEventArgs e)
@@ -138,6 +150,7 @@ namespace EdgeRecBoschDriver
             string device = Ids.Camera.ToString();
             var main = new Dictionary<string, string>(StringComparer.Ordinal);
             var sub = new Dictionary<string, string>(StringComparer.Ordinal);
+            var image = new Dictionary<string, string>(StringComparer.Ordinal);
             foreach (StreamSetting s in e.Settings.OfType<StreamSetting>())
             {
                 if (!string.Equals(s.DeviceId, device, StringComparison.OrdinalIgnoreCase)) continue;
@@ -145,7 +158,12 @@ namespace EdgeRecBoschDriver
                 else if (s.StreamId == Ids.SubStream) sub[s.Key] = s.Value;
             }
 
-            if (main.Count == 0 && sub.Count == 0) return;
+            foreach (DeviceSetting s in e.Settings.OfType<DeviceSetting>())
+            {
+                if (string.Equals(s.DeviceId, device, StringComparison.OrdinalIgnoreCase) && StreamSettings.Image.Any(i => i.Key == s.Key)) image[s.Key] = s.Value;
+            }
+
+            if (main.Count == 0 && sub.Count == 0 && image.Count == 0) return;
             BoschCamera camera;
             lock (_lock) camera = _camera;
             if (camera == null) return;
@@ -155,10 +173,46 @@ namespace EdgeRecBoschDriver
             {
                 lock (_applyLock)
                 {
-                    if (main.Count > 0) ApplyStream(camera, true, main);
+                    if (main.Count > 0)
+                    {
+                        ApplyStream(camera, true, main);
+                        ApplyRecording(camera, main);
+                    }
+
                     if (sub.Count > 0) ApplyStream(camera, false, sub);
+                    if (image.Count > 0) ApplyImage(camera, image);
                 }
             });
+        }
+
+        private static void ApplyRecording(BoschCamera camera, Dictionary<string, string> values)
+        {
+            (string Mode, int Pre, int Post)? r = StreamSettings.RecordingChoice(camera, values);
+            if (r == null) return;
+            try
+            {
+                List<string> changes = camera.ApplyRecordingMode(r.Value.Mode, r.Value.Pre, r.Value.Post);
+                if (changes.Count > 0)
+                    Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "recording from XProtect: {0} (not an error)", string.Join("; ", changes));
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not set recording to {0}: {1}", r.Value.Mode, ex.Message);
+            }
+        }
+
+        private static void ApplyImage(BoschCamera camera, Dictionary<string, string> values)
+        {
+            try
+            {
+                List<string> changes = camera.ApplyImaging(StreamSettings.ImageChoice(values));
+                if (changes.Count > 0)
+                    Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "image settings from XProtect: {0} (not an error)", string.Join("; ", changes));
+            }
+            catch (Exception ex)
+            {
+                Toolbox.Log.LogError(nameof(EdgeRecBoschConnectionManager), "could not apply image settings: {0}", ex.Message);
+            }
         }
 
         private static void ApplyStream(BoschCamera camera, bool main, Dictionary<string, string> values)

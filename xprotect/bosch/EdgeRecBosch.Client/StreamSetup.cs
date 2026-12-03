@@ -20,6 +20,12 @@ namespace EdgeRecBosch.Client
         public int? BitrateKbps { get; set; }
 
         public double? Quality { get; set; }
+
+        /// <summary>Bosch bitrate optimization: 0 off, 1 best quality ... 5 lowest bitrate.</summary>
+        public int? Optimization { get; set; }
+
+        /// <summary>Main stream: average bitrate in kbit/s over an hour; 0 = variable bitrate (only the limit applies).</summary>
+        public int? AverageKbps { get; set; }
     }
 
     /// <summary>
@@ -158,11 +164,7 @@ namespace EdgeRecBosch.Client
         /// </summary>
         private bool NoBFrames(string encoderToken)
         {
-            if (!(StreamNumber(encoderToken) is int stream)) return false;
-            byte[]? presets = RcpReadBytes(CurrentH264Presets, 1);
-            List<int> list = presets == null ? new List<int>() : Dwords(presets).ToList();
-            if (stream > list.Count || list[stream - 1] < 1) return false;
-            int preset = list[stream - 1];
+            if (!(PresetNumFor(encoderToken) is int preset)) return false;
             if (RcpReadInt(AvcGopStructure, "T_OCTET", preset) is int gop && gop != GopStructureIp)
             {
                 RcpWrite(AvcGopStructure, "T_OCTET", GopStructureIp.ToString(System.Globalization.CultureInfo.InvariantCulture), preset);
@@ -170,6 +172,19 @@ namespace EdgeRecBosch.Client
             }
 
             return false;
+        }
+
+        /// <summary>
+        /// The encoder preset a stream runs, as per-coder presets are addressed (coder &lt;&lt; 8 | preset; the camera
+        /// reports per-coder presets in CONF_CODER_SPECIFIC_ENC_PROFILES), from CONF_VIDEO_H264_ENC_CURRENT_PROFILE.
+        /// </summary>
+        private int? PresetNumFor(string encoderToken)
+        {
+            if (!(StreamNumber(encoderToken) is int stream)) return null;
+            byte[]? presets = RcpReadBytes(CurrentH264Presets, 1);
+            List<int> list = presets == null ? new List<int>() : Dwords(presets).ToList();
+            if (stream > list.Count || list[stream - 1] < 1) return null;
+            return (stream << 8) | list[stream - 1];
         }
 
         /// <summary>The camera's stream (and coder) number from its encoder configuration token (EncCfg_L1S4 = 4).</summary>
@@ -219,7 +234,7 @@ namespace EdgeRecBosch.Client
             // (re)starts, which a codec change does; without a codec change the encoder is restarted for it.
             bool gopChanged = NoBFrames(want.Token);
             bool codecChange = !Same(want.Encoding, current.Encoding);
-            if (want.SameAs(current) && !gopChanged) return new List<string>();
+            if (want.SameAs(current) && !gopChanged) return Extras(main, choice);
 
             bool pause = codecChange && RecordingOn() == true;
             if (pause) SetRecordingOn(false);
@@ -240,12 +255,27 @@ namespace EdgeRecBosch.Client
             if (gopChanged && !codecChange) RestartEncoder(main);
             RefreshProfiles();
             EncoderConfig now = (main ? MainEncoder : SubEncoder) ?? want;
-            return new List<string>
+            var changes = new List<string>
             {
                 (main ? "recording stream " : "small live stream ") + now +
                 (pause ? " (recording paused for the codec change)" : gopChanged && !codecChange ? " (encoder restarted to turn B-frames off)" : string.Empty),
             };
+            changes.AddRange(Extras(main, choice));
+            return changes;
         }
+
+        /// <summary>The choices kept in the stream's Bosch preset rather than its ONVIF encoder configuration.</summary>
+        private List<string> Extras(bool main, StreamChoice choice)
+        {
+            var changes = new List<string>();
+            if (choice.Optimization.HasValue) changes.AddRange(ApplyOptimization(main, choice.Optimization.Value));
+            if (main && choice.AverageKbps.HasValue)
+                changes.AddRange(ApplyBitrateControl(choice.AverageKbps.Value > 0 ? AveragingPeriodSeconds : 0, choice.AverageKbps.Value));
+            return changes;
+        }
+
+        /// <summary>Average bitrate is held over this period (Bosch's averaging period).</summary>
+        private const int AveragingPeriodSeconds = 3600;
 
         /// <summary>Re-reads the profiles (sizes and codecs change with the encoder settings; the stream paths do not).</summary>
         public void RefreshProfiles()

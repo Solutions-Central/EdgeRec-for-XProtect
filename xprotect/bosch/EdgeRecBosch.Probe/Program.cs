@@ -52,6 +52,12 @@ namespace EdgeRecBosch.Probe
                         return Encoders(login);
                     case "setup":
                         return Setup(login);
+                    case "snapshot":
+                    case "recmode":
+                    case "optimize":
+                    case "average":
+                    case "image":
+                        return Settings(login, args);
                     default:
                         Console.Error.WriteLine("unknown command " + args[1]);
                         return 2;
@@ -98,6 +104,41 @@ namespace EdgeRecBosch.Probe
             sw.Restart();
             SdRecordingReport sd = camera.EnsureSdRecording();
             Console.WriteLine($"SD card ({sw.ElapsedMilliseconds} ms): {sd}");
+            return 0;
+        }
+
+        /// <summary>
+        /// snapshot | recmode &lt;continuous|people_vehicles|people|vehicles&gt; &lt;pre s&gt; &lt;post s&gt; | optimize &lt;main|sub&gt; &lt;0-5&gt; |
+        /// average &lt;kbit/s, 0 = variable&gt; | image &lt;Brightness|Contrast|ColorSaturation&gt; &lt;0-255&gt;; then prints the snapshot.
+        /// </summary>
+        private static int Settings(BoschLogin login, string[] args)
+        {
+            using var camera = new BoschCamera(login);
+            camera.Connect();
+            camera.ReadEncoders();
+            camera.ReadSnapshot();
+            List<string> changes = new List<string>();
+            int Arg(int i) => int.Parse(args[i], CultureInfo.InvariantCulture);
+            switch (args[1])
+            {
+                case "recmode":
+                    changes = camera.ApplyRecordingMode(args[2], Arg(3), Arg(4));
+                    break;
+                case "optimize":
+                    changes = camera.ApplyStream(args[2] == "main", new StreamChoice { Optimization = Arg(3) });
+                    break;
+                case "average":
+                    changes = camera.ApplyStream(true, new StreamChoice { AverageKbps = Arg(2) });
+                    break;
+                case "image":
+                    changes = camera.ApplyImaging(new Dictionary<string, double> { [args[2]] = Arg(3) });
+                    break;
+            }
+
+            if (args[1] != "snapshot") Console.WriteLine("changes: " + (changes.Count == 0 ? "none" : string.Join("; ", changes)));
+            CameraSnapshot s = camera.ReadSnapshot();
+            Console.WriteLine($"recording {s.RecordingMode}, {s.PreSeconds} s before, {s.PostSeconds} s after; optimization main {s.MainOptimization} sub {s.SubOptimization}; " +
+                              $"target {s.TargetKbps} kbit/s, averaging {s.AveragingSeconds} s; image {string.Join(", ", s.Imaging.Select(kv => kv.Key + " " + kv.Value))}");
             return 0;
         }
 

@@ -47,7 +47,7 @@ namespace EdgeRecBoschDriver
         protected override ICollection<ISetupField> BuildFields()
         {
             BoschCamera camera = Container.ConnectionManager.LastCamera;
-            return StreamSettings.BuildFields(StreamSettings.For(camera).Concat(StreamSettings.ForSub(camera)));
+            return StreamSettings.BuildFields(StreamSettings.ImageSettings().Concat(StreamSettings.For(camera)).Concat(StreamSettings.ForSub(camera)));
         }
 
         protected override ICollection<EventDefinition> BuildHardwareEvents() => new List<EventDefinition>();
@@ -64,7 +64,7 @@ namespace EdgeRecBoschDriver
                     DisplayName = "Camera",
                     DeviceId = Ids.Camera.ToString(),
                     DeviceEvents = new List<EventDefinition>(),
-                    Settings = new Dictionary<string, string>(),
+                    Settings = StreamSettings.CurrentImage(camera),
                     Streams = new List<StreamDefinition>
                     {
                         new StreamDefinition

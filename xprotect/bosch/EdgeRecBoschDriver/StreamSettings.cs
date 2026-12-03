@@ -46,9 +46,24 @@ namespace EdgeRecBoschDriver
         public const string Gop = "StreamGopLength";
         public const string Bitrate = "StreamBitrate";
         public const string Quality = "StreamQuality";
+        public const string Optimization = "StreamOptimization";
+        public const string BitrateControl = "StreamBitrateControl";
+        public const string AverageBitrate = "StreamAverageBitrate";
+        public const string Recording = "Recording";
+        public const string PreBuffer = "RecordingPreBuffer";
+        public const string PostBuffer = "RecordingPostBuffer";
         public const string SubCodec = "SubStreamCodec";
         public const string SubResolution = "SubStreamResolution";
         public const string SubFps = "SubStreamFps";
+        public const string SubOptimization = "SubStreamOptimization";
+
+        /// <summary>Bosch's bitrate optimization levels (CONF_MPEG4_AVC_BITRATE_OPTIMIZATION), described as Bosch's reference does.</summary>
+        private static readonly string[] OptimizationValues = { "0", "1", "2", "3", "4", "5" };
+        private static readonly string[] OptimizationLabels =
+        {
+            "Off", "Maximum Quality (No Visible Effects)", "High Quality (Very Few Artifacts)", "Balanced (Artifacts Rare)",
+            "Low Bitrate (Some Artifacts)", "Lowest Bitrate (Artifacts in Many Scenes)",
+        };
 
         private static readonly string[] DefaultRates = { "30", "15", "10", "7.5", "6", "5", "4.2", "3.75", "3", "2", "1" };
 
@@ -65,8 +80,16 @@ namespace EdgeRecBoschDriver
                 Enum(Codec, "Codec", "best", values, labels),
                 Enum(Fps, "Frames per Second", Pick(rates, "15"), rates, rates),
                 Number(Gop, "GOP Length in Frames", 30, 1, Max(camera?.MainOptions, o => o.GovMax, 255)),
+                Enum(Optimization, "Bitrate Optimization", "3", OptimizationValues, OptimizationLabels),
+                Enum(BitrateControl, "Bitrate Control", "vbr", new[] { "vbr", "abr" }, new[] { "Variable (VBR, Up to the Bitrate Limit)", "Average (ABR, Over an Hour)" }),
                 Number(Bitrate, "Bitrate Limit (kbit/s)", 4700, 64, Max(camera?.MainOptions, o => o.BitrateMax, 80000)),
+                Number(AverageBitrate, "Average Bitrate for ABR (kbit/s)", 2000, 64, Max(camera?.MainOptions, o => o.BitrateMax, 80000)),
                 Number(Quality, "Quality", 50, 0, 100),
+                Enum(Recording, "Recording", "people_vehicles",
+                    new[] { "people_vehicles", "people", "vehicles", "continuous" },
+                    new[] { "People and Vehicles", "People", "Vehicles", "Continuous" }),
+                Number(PreBuffer, "Seconds Kept Before an Object Appears", 3, 0, 30),
+                Number(PostBuffer, "Seconds Kept After the Last Object", 5, 0, 120),
             };
         }
 
@@ -90,6 +113,7 @@ namespace EdgeRecBoschDriver
                 Enum(SubCodec, "Codec", "h264", codecs.ToArray(), codecs.Select(Label).ToArray()),
                 Enum(SubResolution, "Resolution", "auto", sizes.ToArray(), sizeLabels.ToArray()),
                 Enum(SubFps, "Frames per Second", Pick(rates, "10"), rates, rates),
+                Enum(SubOptimization, "Bitrate Optimization", "3", OptimizationValues, OptimizationLabels),
             };
         }
 
@@ -108,12 +132,26 @@ namespace EdgeRecBoschDriver
                 values[Gop] = Valid(defs, Gop, e.GovLength.ToString(CultureInfo.InvariantCulture));
                 values[Bitrate] = Valid(defs, Bitrate, e.BitrateKbps.ToString(CultureInfo.InvariantCulture));
                 values[Quality] = Valid(defs, Quality, e.Quality.ToString("0", CultureInfo.InvariantCulture));
+                CameraSnapshot s = camera.Snapshot;
+                if (s != null)
+                {
+                    if (s.MainOptimization.HasValue) values[Optimization] = Valid(defs, Optimization, s.MainOptimization.Value.ToString(CultureInfo.InvariantCulture));
+                    values[BitrateControl] = s.AveragingSeconds > 0 ? "abr" : "vbr";
+                    if (s.TargetKbps > 0) values[AverageBitrate] = Valid(defs, AverageBitrate, s.TargetKbps.Value.ToString(CultureInfo.InvariantCulture));
+                    values[Recording] = Valid(defs, Recording, s.RecordingMode);
+                    if (s.RecordingMode != "continuous")
+                    {
+                        values[PreBuffer] = Valid(defs, PreBuffer, s.PreSeconds.ToString(CultureInfo.InvariantCulture));
+                        values[PostBuffer] = Valid(defs, PostBuffer, s.PostSeconds.ToString(CultureInfo.InvariantCulture));
+                    }
+                }
             }
             else
             {
                 values[SubCodec] = Valid(defs, SubCodec, codec);
                 values[SubResolution] = Nullable.Equals(camera.AutoSubResolution(), e.Resolution) ? "auto" : Valid(defs, SubResolution, e.Resolution.ToString());
                 values[SubFps] = Valid(defs, SubFps, Rate(e.FrameRate));
+                if (camera.Snapshot?.SubOptimization is int so) values[SubOptimization] = Valid(defs, SubOptimization, so.ToString(CultureInfo.InvariantCulture));
             }
 
             return values;
@@ -141,6 +179,16 @@ namespace EdgeRecBoschDriver
             StreamChoice choice;
             if (main)
             {
+                // Bitrate control and the average bitrate travel together: either one sent means both (the other from the camera).
+                string control = Get(BitrateControl);
+                int? average = (int?)Num(AverageBitrate);
+                int? averageKbps = null;
+                if (control != null || average != null)
+                {
+                    bool abr = (control ?? (camera.Snapshot?.AveragingSeconds > 0 ? "abr" : "vbr")) == "abr";
+                    averageKbps = abr ? average ?? camera.Snapshot?.TargetKbps ?? 2000 : 0;
+                }
+
                 choice = new StreamChoice
                 {
                     Codec = Get(Codec),
@@ -148,6 +196,8 @@ namespace EdgeRecBoschDriver
                     GovLength = (int?)Num(Gop),
                     BitrateKbps = (int?)Num(Bitrate),
                     Quality = Num(Quality),
+                    Optimization = (int?)Num(Optimization),
+                    AverageKbps = averageKbps,
                 };
             }
             else
@@ -158,10 +208,62 @@ namespace EdgeRecBoschDriver
                     Codec = Get(SubCodec),
                     Resolution = size == null ? null : size == "auto" ? camera.AutoSubResolution() : Resolution.TryParse(size, out Resolution r) ? r : (Resolution?)null,
                     FrameRate = Num(SubFps), // the GOP follows: 2 seconds' worth
+                    Optimization = (int?)Num(SubOptimization),
                 };
             }
 
             return found > 0 ? choice : null;
+        }
+
+        /// <summary>
+        /// XProtect's Recording settings (mode, seconds before and after) as one change, the ones not sent taken from
+        /// the camera; null when XProtect sent none of them.
+        /// </summary>
+        public static (string Mode, int Pre, int Post)? RecordingChoice(BoschCamera camera, IDictionary<string, string> values)
+        {
+            IReadOnlyList<Setting> defs = For(camera);
+            string Get(string key) => values.TryGetValue(key, out string raw) ? defs.First(s => s.Key == key).Normalize(raw) : null;
+            string mode = Get(Recording), pre = Get(PreBuffer), post = Get(PostBuffer);
+            if (mode == null && pre == null && post == null) return null;
+            CameraSnapshot s = camera.Snapshot;
+            int Seconds(string v, int? now, int fallback) => v != null ? int.Parse(v, CultureInfo.InvariantCulture) : now > 0 ? now.Value : fallback;
+            return (mode ?? s?.RecordingMode ?? "continuous", Seconds(pre, s?.PreSeconds, 3), Seconds(post, s?.PostSeconds, 5));
+        }
+
+        /// <summary>The camera image settings XProtect shows (the ones the camera offers through ONVIF), 0-100 as for EdgeRec Axis.</summary>
+        public static readonly (string Key, string Name, string Onvif)[] Image =
+        {
+            ("Brightness", "Brightness", "Brightness"),
+            ("Contrast", "Contrast", "Contrast"),
+            ("ColorLevel", "Color Level (Saturation)", "ColorSaturation"),
+        };
+
+        public static IReadOnlyList<Setting> ImageSettings() => Image.Select(i => Number(i.Key, i.Name, 50, 0, 100)).ToList();
+
+        /// <summary>The camera's image values as XProtect setting values (camera scale 0-255 shown as 0-100).</summary>
+        public static Dictionary<string, string> CurrentImage(BoschCamera camera)
+        {
+            var values = new Dictionary<string, string>();
+            foreach ((string key, string _, string onvif) in Image)
+            {
+                double v = camera?.Snapshot?.Imaging.TryGetValue(onvif, out double raw) == true ? raw : 128;
+                values[key] = ((int)Math.Round(v * 100 / 255)).ToString(CultureInfo.InvariantCulture);
+            }
+
+            return values;
+        }
+
+        /// <summary>XProtect's image values (0-100) on the camera's scale (0-255); only the ones sent.</summary>
+        public static Dictionary<string, double> ImageChoice(IDictionary<string, string> values)
+        {
+            var result = new Dictionary<string, double>();
+            foreach ((string key, string _, string onvif) in Image)
+            {
+                if (values.TryGetValue(key, out string raw) && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+                    result[onvif] = Math.Round(Math.Max(0, Math.Min(100, v)) * 255 / 100);
+            }
+
+            return result;
         }
 
         public static ICollection<ISetupField> BuildFields(IEnumerable<Setting> settings)
