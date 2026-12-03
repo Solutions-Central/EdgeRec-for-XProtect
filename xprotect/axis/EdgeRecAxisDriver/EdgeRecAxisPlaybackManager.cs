@@ -218,7 +218,7 @@ namespace EdgeRecAxisDriver
                     {
                         TranslatedPacket packet = s.Translator.Translate(Encoding.UTF8.GetString(r.Data)).FirstOrDefault();
                         if (packet == null) continue;
-                        byte[] xml = Encoding.UTF8.GetBytes(packet.Xml);
+                        byte[] xml = Encoding.UTF8.GetBytes(ObjectFilter.Filter(packet.Xml, Container.ConnectionManager.RecordingMode));
                         frames.Add(new PlaybackFrame
                         {
                             Data = xml,

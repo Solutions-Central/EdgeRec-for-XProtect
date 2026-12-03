@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using EdgeRec.Shared;
 using EdgeRecBosch.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Exceptions;
@@ -213,10 +214,12 @@ namespace EdgeRecBoschDriver
     internal sealed class MetadataLiveSession : LiveSession
     {
         private readonly CameraTranslator _translator = new CameraTranslator(new OnvifSceneReader());
+        private readonly BoschCamera _camera;
 
         public MetadataLiveSession(BoschCamera camera)
             : base(camera, video: false, sub: false, name: "metadata")
         {
+            _camera = camera;
         }
 
         protected override bool Build(MediaFrame frame, out BaseDataHeader header, out byte[] data)
@@ -225,7 +228,7 @@ namespace EdgeRecBoschDriver
             data = null;
             TranslatedPacket packet = _translator.Translate(frame.Text).FirstOrDefault();
             if (packet == null) return false;
-            data = Encoding.UTF8.GetBytes(packet.Xml);
+            data = Encoding.UTF8.GetBytes(ObjectFilter.Filter(packet.Xml, _camera.Snapshot?.RecordingMode));
             header = new MetadataHeader
             {
                 Length = (ulong)data.Length,

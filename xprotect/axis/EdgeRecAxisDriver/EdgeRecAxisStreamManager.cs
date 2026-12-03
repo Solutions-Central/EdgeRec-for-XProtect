@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Text;
 using System.Threading;
+using EdgeRec.Shared;
 using EdgeRecAxis.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Exceptions;
@@ -45,7 +46,7 @@ namespace EdgeRecAxisDriver
             var device = new Guid(deviceId);
             EdgeRecAxisClient client = Container.ConnectionManager.Client;
             if (device == Ids.Camera) return new VideoLiveSession(client, streamId == Ids.SubStream);
-            if (device == Ids.Metadata) return new MetadataLiveSession(client);
+            if (device == Ids.Metadata) return new MetadataLiveSession(client, () => Container.ConnectionManager.RecordingMode);
             Toolbox.Log.LogError(nameof(EdgeRecAxisStreamManager), "Unknown device id {0}", deviceId);
             throw new MIPDriverException();
         }
@@ -251,10 +252,12 @@ namespace EdgeRecAxisDriver
     internal sealed class MetadataLiveSession : LiveSession
     {
         private readonly CameraTranslator _translator = new CameraTranslator(new AxisSceneJsonReader());
+        private readonly Func<string> _recordingMode;
 
-        public MetadataLiveSession(EdgeRecAxisClient client)
+        public MetadataLiveSession(EdgeRecAxisClient client, Func<string> recordingMode)
             : base(client, EdgeTrack.Scene)
         {
+            _recordingMode = recordingMode;
         }
 
         protected override bool Build(ErsHeader streamHeader, ErsRecord record, out BaseDataHeader header, out byte[] data)
@@ -263,7 +266,7 @@ namespace EdgeRecAxisDriver
             data = null;
             TranslatedPacket packet = _translator.Translate(Encoding.UTF8.GetString(record.Data)).FirstOrDefault();
             if (packet == null) return false;
-            data = Encoding.UTF8.GetBytes(packet.Xml);
+            data = Encoding.UTF8.GetBytes(ObjectFilter.Filter(packet.Xml, _recordingMode()));
             header = new MetadataHeader
             {
                 Length = (ulong)data.Length,

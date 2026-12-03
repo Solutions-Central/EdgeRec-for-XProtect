@@ -37,6 +37,9 @@ namespace EdgeRecAxisDriver
         /// <summary>EdgeRec Axis's recording stream settings as read on the last connect (kept after Close).</summary>
         public EdgeConfig StreamConfig { get; private set; }
 
+        /// <summary>What the camera app records (people_vehicles, people, vehicles, continuous); null until read.</summary>
+        public string RecordingMode => StreamConfig != null && StreamConfig.Values.TryGetValue("recording", out string mode) ? mode : null;
+
         public EdgeRecAxisClient Client
         {
             get

@@ -230,7 +230,7 @@ namespace EdgeRecBoschDriver
                 {
                     TranslatedPacket packet = s.Translator.Translate(f.Text).FirstOrDefault();
                     if (packet == null) continue;
-                    byte[] xml = Encoding.UTF8.GetBytes(packet.Xml);
+                    byte[] xml = Encoding.UTF8.GetBytes(ObjectFilter.Filter(packet.Xml, Container.ConnectionManager.LastCamera?.Snapshot?.RecordingMode));
                     frames.Add(new PlaybackFrame
                     {
                         Data = xml,
