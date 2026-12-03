@@ -78,6 +78,29 @@ namespace EdgeRec.Plugin
                 if (!dryRun) md.Save();
             }
 
+            // A camera moved onto an EdgeRec driver with Replace Hardware keeps the old driver's single stream: XProtect
+            // adds a driver's streams by itself only on Add Hardware and Update Hardware. Without the small live stream,
+            // adaptive streaming has nothing to switch to. Each EdgeRec driver has two streams, so the one AddStream
+            // offers is the small one; AddStream adds it at once (seen on XProtect 2026 R1).
+            bool hasSub = camera.StreamFolder.Streams.SelectMany(s => s.StreamUsageChildItems)
+                .Any(u => SubStreamIds.Any(id => string.Equals(u.StreamReferenceId, id, StringComparison.OrdinalIgnoreCase)));
+            StreamDefinition first = camera.StreamFolder.Streams.FirstOrDefault();
+            if (!hasSub && first != null)
+            {
+                if (dryRun)
+                {
+                    changes.Add("small live stream would be added (adaptive streaming)");
+                }
+                else
+                {
+                    ServerTask task = first.AddStream();
+                    string added = task.GetProperty("StreamReferenceId");
+                    if (task.State == StateEnum.Success && SubStreamIds.Any(id => string.Equals(added, id, StringComparison.OrdinalIgnoreCase)))
+                        changes.Add("small live stream added (adaptive streaming)");
+                    camera.StreamFolder.ClearChildrenCache();
+                }
+            }
+
             foreach (StreamDefinition stream in camera.StreamFolder.Streams)
             {
                 bool changed = false;
