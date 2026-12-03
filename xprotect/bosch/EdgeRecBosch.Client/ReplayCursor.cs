@@ -88,10 +88,12 @@ namespace EdgeRecBosch.Client
         /// <summary>Why the last read gave up early, if it did (diagnostics).</summary>
         public string? LastError { get; private set; }
 
+        /// <summary>Hands a working replay session back to the camera's warm pool (a broken one was closed already).</summary>
         public void Dispose()
         {
-            _reader?.Dispose();
+            MediaReader? reader = _reader;
             _reader = null;
+            if (reader != null) _camera.ReturnReplay(reader, _metadata);
         }
 
         /// <summary>The group playing at t, or the last one before t when t is in a gap.</summary>
@@ -255,7 +257,7 @@ namespace EdgeRecBosch.Client
             Current = null;
             try
             {
-                if (_reader == null) _reader = _camera.OpenReplay(t, video: !_metadata, metadata: _metadata, Timeout);
+                if (_reader == null) _reader = _camera.TakeReplay(t, video: !_metadata, metadata: _metadata, Timeout);
                 else _reader.Seek(t);
             }
             catch (Exception)

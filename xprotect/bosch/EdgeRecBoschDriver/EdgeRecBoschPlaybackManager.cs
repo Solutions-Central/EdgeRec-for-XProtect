@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using EdgeRec.Shared;
 using EdgeRecBosch.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Managers;
@@ -29,6 +31,9 @@ namespace EdgeRecBoschDriver
         private readonly object _lock = new object();
         private readonly Dictionary<Guid, Session> _sessions = new Dictionary<Guid, Session>();
 
+        /// <summary>Keeps the analytics boxes from showing before the video they belong to (see VideoProgress).</summary>
+        private readonly VideoProgress _progress = new VideoProgress();
+
         public EdgeRecBoschPlaybackManager(EdgeRecBoschContainer container)
             : base(container)
         {
@@ -45,9 +50,12 @@ namespace EdgeRecBoschDriver
             else if (device == Ids.Metadata) metadata = true;
             else throw new NotSupportedException("no playback for device " + deviceId);
 
+            // XProtect starts playback sessions often; one ready on the camera saves seconds on the first picture.
+            BoschCamera camera = Container.ConnectionManager.Camera;
+            camera.PrewarmReplay(metadata);
             var session = new Session
             {
-                Cursor = new ReplayCursor(Container.ConnectionManager.Camera, metadata),
+                Cursor = new ReplayCursor(camera, metadata),
                 Translator = metadata ? new CameraTranslator(new OnvifSceneReader()) : null,
             };
             Guid id = Guid.NewGuid();
@@ -96,6 +104,32 @@ namespace EdgeRecBoschDriver
         {
             Session s = Get(playbackId);
             DateTime t = dateTime.ToUniversalTime();
+            var sw = Stopwatch.StartNew();
+            bool video = s.Translator == null;
+            TimeSpan waited = TimeSpan.Zero;
+            if (video) _progress.Seeking(t);
+            else waited = _progress.WaitForVideo(t);
+            FrameGroup g;
+            try
+            {
+                g = Move(s, t, moveCriteria);
+            }
+            catch (Exception)
+            {
+                if (video) _progress.Settled();
+                throw;
+            }
+
+            if (g == null && video) _progress.Settled();
+            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {g?.ToString() ?? "none"} ({sw.ElapsedMilliseconds} ms, seeks {s.Cursor.Seeks}" +
+                              (waited > TimeSpan.Zero ? ", boxes waited " + (int)waited.TotalMilliseconds + " ms for the video" : string.Empty) +
+                              (s.Cursor.LastError == null ? string.Empty : "; " + s.Cursor.LastError) + ")");
+            s.Current = g;
+            return g != null;
+        }
+
+        private static FrameGroup Move(Session s, DateTime t, MoveCriteria moveCriteria)
+        {
             FrameGroup g;
             switch (moveCriteria)
             {
@@ -113,14 +147,13 @@ namespace EdgeRecBoschDriver
                     break;
             }
 
-            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {g?.ToString() ?? "none"} (seeks {s.Cursor.Seeks}{(s.Cursor.LastError == null ? string.Empty : "; " + s.Cursor.LastError)})");
-            s.Current = g;
-            return g != null;
+            return g;
         }
 
         public override bool Navigate(Guid playbackId, NavigateCriteria navigateCriteria)
         {
             Session s = Get(playbackId);
+            var sw = Stopwatch.StartNew();
             FrameGroup current = s.Current;
             FrameGroup g = null;
             int sequenceDelta = 0;
@@ -160,7 +193,7 @@ namespace EdgeRecBoschDriver
                     break;
             }
 
-            Trace(playbackId, $"Navigate {navigateCriteria} from {current?.ToString() ?? "none"} -> {g?.ToString() ?? "none"}");
+            Trace(playbackId, $"Navigate {navigateCriteria} from {current?.ToString() ?? "none"} -> {g?.ToString() ?? "none"} ({sw.ElapsedMilliseconds} ms)");
             if (g == null) return false;
             s.Current = g;
             s.SequenceNumber += sequenceDelta;
@@ -209,9 +242,12 @@ namespace EdgeRecBoschDriver
 
             if (frames.Count == 0)
             {
+                if (s.Translator == null) _progress.Settled();
                 Trace(playbackId, $"ReadData {g} -> no frames");
                 return null;
             }
+
+            if (s.Translator == null) _progress.Shown(g.StartUtc, g.EndUtc);
 
             var response = new PlaybackReadResponse
             {

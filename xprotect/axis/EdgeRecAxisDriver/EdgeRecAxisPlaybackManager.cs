@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text;
+using EdgeRec.Shared;
 using EdgeRecAxis.Client;
 using VideoOS.Platform.DriverFramework.Data;
 using VideoOS.Platform.DriverFramework.Managers;
@@ -21,6 +23,9 @@ namespace EdgeRecAxisDriver
         private readonly object _lock = new object();
         private readonly Dictionary<Guid, Session> _sessions = new Dictionary<Guid, Session>();
         private readonly HashSet<SequenceType> _sequenceTypesSeen = new HashSet<SequenceType>();
+
+        /// <summary>Keeps the analytics boxes from showing before the video they belong to (see VideoProgress).</summary>
+        private readonly VideoProgress _progress = new VideoProgress();
 
         /// <summary>A file named "trace.on" next to the driver logs every playback call XProtect makes.</summary>
         private static readonly bool TraceOn =
@@ -89,6 +94,11 @@ namespace EdgeRecAxisDriver
         public override bool MoveTo(Guid playbackId, DateTime dateTime, MoveCriteria moveCriteria)
         {
             Session s = Get(playbackId);
+            var sw = Stopwatch.StartNew();
+            bool video = s.Translator == null;
+            TimeSpan waited = TimeSpan.Zero;
+            if (video) _progress.Seeking(dateTime);
+            else waited = _progress.WaitForVideo(dateTime);
 
             // XProtect keeps times in whole milliseconds; the camera's frame times have microseconds. A request for
             // time T means the millisecond T, so a group starting at T.123456 is "at" T. Without this, "after the
@@ -115,8 +125,13 @@ namespace EdgeRecAxisDriver
                     break;
             }
 
-            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {G(g)}");
-            if (g == null) return false;
+            Trace(playbackId, $"MoveTo {moveCriteria} {T(dateTime)} -> {G(g)} ({sw.ElapsedMilliseconds} ms{(waited > TimeSpan.Zero ? ", boxes waited " + (int)waited.TotalMilliseconds + " ms for the video" : string.Empty)})");
+            if (g == null)
+            {
+                if (video) _progress.Settled();
+                return false;
+            }
+
             s.Current = g;
             return true;
         }
@@ -124,6 +139,7 @@ namespace EdgeRecAxisDriver
         public override bool Navigate(Guid playbackId, NavigateCriteria navigateCriteria)
         {
             Session s = Get(playbackId);
+            var sw = Stopwatch.StartNew();
             Gop current = s.Current;
             Gop g = null;
             int sequenceDelta = 0;
@@ -161,7 +177,7 @@ namespace EdgeRecAxisDriver
                     break;
             }
 
-            Trace(playbackId, $"Navigate {navigateCriteria} from {G(current)} -> {G(g)}");
+            Trace(playbackId, $"Navigate {navigateCriteria} from {G(current)} -> {G(g)} ({sw.ElapsedMilliseconds} ms)");
             if (g == null) return false;
             s.Current = g;
             s.SequenceNumber += sequenceDelta;
@@ -173,6 +189,8 @@ namespace EdgeRecAxisDriver
             Session s = Get(playbackId);
             Gop g = s.Current;
             if (g == null) return null;
+            var sw = Stopwatch.StartNew();
+            bool video = s.Translator == null;
             try
             {
                 var frames = new List<PlaybackFrame>(g.Frames.Count);
@@ -212,9 +230,12 @@ namespace EdgeRecAxisDriver
 
                 if (frames.Count == 0)
                 {
+                    if (video) _progress.Settled();
                     Trace(playbackId, $"ReadData {G(g)} -> no frames");
                     return null;
                 }
+
+                if (video) _progress.Shown(EdgeTime.ToUtc(g.StartMicros), EdgeTime.ToUtc(g.EndMicros));
 
                 Gop next = s.Navigator.After(g.StartMicros);
                 Gop previous = s.Navigator.Before(g.StartMicros);
@@ -225,11 +246,12 @@ namespace EdgeRecAxisDriver
                     Previous = EdgeTime.ToUtc(previous?.StartMicros ?? g.StartMicros - 1000),
                     Frames = frames.ToArray(),
                 };
-                Trace(playbackId, $"ReadData {G(g)} -> {frames.Count} frames, next {T(response.Next)}, previous {T(response.Previous)}");
+                Trace(playbackId, $"ReadData {G(g)} -> {frames.Count} frames, next {T(response.Next)}, previous {T(response.Previous)} ({sw.ElapsedMilliseconds} ms)");
                 return response;
             }
             catch (Exception ex)
             {
+                if (video) _progress.Settled();
                 Toolbox.Log.LogError(nameof(EdgeRecAxisPlaybackManager), "ReadData at {0}: {1}", EdgeTime.ToUtc(g.StartMicros).ToString("o"), ex.Message);
                 throw;
             }

@@ -195,6 +195,7 @@ namespace EdgeRecBosch.Client
 
         public void Dispose()
         {
+            DisposePool();
             Onvif.Dispose();
             _rcp.Dispose();
         }

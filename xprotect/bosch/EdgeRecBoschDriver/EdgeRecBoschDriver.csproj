@@ -14,6 +14,7 @@
   <ItemGroup>
     <PackageReference Include="MilestoneSystems.VideoOS.Platform.DriverFramework" Version="26.1.2" ExcludeAssets="runtime" />
     <ProjectReference Include="..\EdgeRecBosch.Client\EdgeRecBosch.Client.csproj" />
+    <Compile Include="..\..\shared\VideoProgress.cs" Link="Shared\VideoProgress.cs" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Net.Http" />
   </ItemGroup>
