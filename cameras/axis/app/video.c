@@ -1,4 +1,9 @@
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE /* RTLD_DEFAULT */
+#endif
 #include "video.h"
+
+#include <dlfcn.h>
 
 #include <string.h>
 #include <syslog.h>
@@ -263,26 +268,59 @@ static void record_frame(TrackWriter* writer, LiveRing* ring, const LiveFrame* f
     g_mutex_unlock(&stats_lock);
 }
 
+/* Two VDO calls are newer than some AXIS OS 12 releases (vdo_frame_get_utc_timestamp: VDOSTREAM_17.14,
+ * vdo_buffer_is_contiguous: VDOSTREAM_17.8; AXIS OS 12.7.53 has neither, so a direct reference stops the app from
+ * loading at all). They are looked up at run time instead. Without them, the frame's monotonic time is converted to
+ * UTC, and a buffer is read flat, or in chunks when a flat read gives nothing. */
+typedef guint64 (*FrameUtcFn)(VdoFrame*);
+typedef gboolean (*BufferContiguousFn)(VdoBuffer*);
+static FrameUtcFn frame_utc_fn;
+static BufferContiguousFn buffer_contiguous_fn;
+static gsize vdo_compat_done;
+
+static void vdo_compat_init(void) {
+    if (g_once_init_enter(&vdo_compat_done)) {
+        frame_utc_fn         = (FrameUtcFn)dlsym(RTLD_DEFAULT, "vdo_frame_get_utc_timestamp");
+        buffer_contiguous_fn = (BufferContiguousFn)dlsym(RTLD_DEFAULT, "vdo_buffer_is_contiguous");
+        syslog(LOG_INFO, "VDO: frame UTC time %s; buffer contiguity %s",
+               frame_utc_fn ? "from VDO" : "from the monotonic clock (older AXIS OS)",
+               buffer_contiguous_fn ? "from VDO" : "assumed (older AXIS OS)");
+        g_once_init_leave(&vdo_compat_done, 1);
+    }
+}
+
+static guint64 frame_utc_us(VdoFrame* frame) {
+    if (frame_utc_fn)
+        return frame_utc_fn(frame);
+    /* vdo_frame_get_timestamp is CLOCK_MONOTONIC in µs, the clock g_get_monotonic_time reads on Linux. */
+    return (guint64)((gint64)vdo_frame_get_timestamp(frame) + (g_get_real_time() - g_get_monotonic_time()));
+}
+
 /* Copies a whole encoded frame. Streams are opened without "frame.chunks", so buffers are contiguous; a sparse
  * buffer (e.g. one chunk per H.265 tile) is still handled by taking every chunk until an empty one. */
 LiveFrame* video_copy_frame(VdoBuffer* buffer, guint32 gen) {
+    vdo_compat_init();
     VdoFrame* frame = vdo_buffer_get_frame(buffer);
     gboolean key    = vdo_frame_is_key(frame); /* IDR (H.26x) or KEY (AV1) frames */
     gsize size = vdo_frame_get_size(frame);
     if (size == 0 || size > ERS_MAX_FRAME)
         return NULL;
-    guint64 utc_us = vdo_frame_get_utc_timestamp(frame);
+    guint64 utc_us = frame_utc_us(frame);
     LiveFrame* f   = live_frame_new((gint64)utc_us, key ? ERS_FLAG_KEY : 0u, (guint32)size);
     f->gen         = gen;
 
-    if (vdo_buffer_is_contiguous(buffer)) {
+    gboolean contiguous = buffer_contiguous_fn ? buffer_contiguous_fn(buffer) : TRUE;
+    if (contiguous) {
         gconstpointer data = vdo_buffer_get_data(buffer);
-        if (!data) {
+        if (data) {
+            memcpy(f->data, data, size);
+            return f;
+        }
+        if (buffer_contiguous_fn) {
             live_frame_unref(f);
             return NULL;
         }
-        memcpy(f->data, data, size);
-        return f;
+        /* older AXIS OS: no contiguity query and no flat data, so read the chunks */
     }
 
     gsize off = 0;

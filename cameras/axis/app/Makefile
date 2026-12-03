@@ -10,7 +10,7 @@ CFLAGS += -Wall -Wextra -Wformat=2 -Wpointer-arith -Wbad-function-cast \
           -Wstrict-prototypes -Wmissing-prototypes -Wdisabled-optimization \
           -Wfloat-equal -Werror
 LDLIBS += $(shell PKG_CONFIG_PATH=$(PKG_CONFIG_PATH) pkg-config --libs $(PKGS))
-LDLIBS += -L$(CIVETWEB_DIR) -lcivetweb -lpthread -lm
+LDLIBS += -L$(CIVETWEB_DIR) -lcivetweb -lpthread -lm -ldl
 
 all: $(PROG)
 

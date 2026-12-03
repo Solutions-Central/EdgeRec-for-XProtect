@@ -14,7 +14,7 @@
             "vendor": "Solutions Central",
             "vendorId": "1234567890",
             "runMode": "respawn",
-            "version": "0.9.1",
+            "version": "0.9.2",
             "compatibleOsVersions": [
                 {
                     "max": "13"
